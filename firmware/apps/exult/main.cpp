@@ -33,7 +33,10 @@ static constexpr size_t exult_stack = 16u << 20;
 static int exit_code = -1;
 
 // The game area is 320x180, which the video path scales by 4 to exactly
-// 1280x720.  Sound is off: SDL is built without audio.
+// 1280x720.  Sound is off: SDL is built without audio.  Serpent Isle is
+// configured only with EXULT_SI=1 (Makefile): listed, Exult read its 19.5 MB
+// of exult_si.flx and shapes.vga at every start, about 55 s of the card's
+// time, even to play The Black Gate (core-log entry 4).
 static const char config_text[] =
 	"<config>\n"
 	" <disk>\n"
@@ -45,12 +48,14 @@ static const char config_text[] =
 	"    <savegame_path>/ram/exult/blackgate</savegame_path>\n"
 	"    <gamedat_path>/ram/exult/blackgate/gamedat</gamedat_path>\n"
 	"   </blackgate>\n"
+#if TV_EXULT_SI
 	"   <serpentisle>\n"
 	"    <path>/card/exult/serpentisle</path>\n"
 	"    <static_path>/card/exult/serpentisle/static</static_path>\n"
 	"    <savegame_path>/ram/exult/serpentisle</savegame_path>\n"
 	"    <gamedat_path>/ram/exult/serpentisle/gamedat</gamedat_path>\n"
 	"   </serpentisle>\n"
+#endif
 	"  </game>\n"
 	" </disk>\n"
 	" <audio>\n"

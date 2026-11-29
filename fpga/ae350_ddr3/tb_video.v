@@ -16,6 +16,12 @@
 // show, the raster's counts and sync positions, that no line was late,
 // every CPU read, and that each channel's TMDS symbols decode to the
 // pixels and syncs with the running disparity bounded.
+//
+// Then the 8-bit indexed mode: the bench loads the palette through
+// pal_tog as exts_video does, selects the mode with BASE at a third page of
+// 320x180 bytes, checks two frames in it, every visible pixel the palette's
+// colour of the byte at (x / 4, y / 4), and returns to page 0 in 32 bits for
+// a last checked frame.
 module tb_video;
     reg pclk = 1'b0, pix_clk = 1'b0;
     always #4.993 pclk = ~pclk;             // 100.14 MHz
@@ -25,7 +31,10 @@ module tb_video;
     localparam [24:0] PAGE0 = 25'h1f80000, PAGE1 = 25'h1fa0000;   // 0x7f000000, 0x7f400000
     localparam integer FBW = 115200;        // words in a frame
     localparam integer NL = 64;
-    localparam integer FRAMES = 4;
+    localparam integer FRAMES = 4;          // the 32-bit frames; then the 8-bit mode's
+    localparam integer LAST = 8;
+    localparam [24:0] PAGE8 = 25'h1fc0000;   // 0x7f800000
+    localparam integer FB8W = 1800;         // 320 x 180 bytes in words
 
     integer errs = 0;
     task fail(input [8*90-1:0] what);
@@ -42,14 +51,24 @@ module tb_video;
     function [23:0] pix_fn(input integer page, input integer x, input integer y);
         pix_fn = {8'((x * 3 + page * 91) & 255), 8'((y * 5 + x) & 255), 8'((x ^ y ^ (page * 170)) & 255)};
     endfunction
+    function [7:0] idx8(input integer x, input integer y);
+        idx8 = 8'((x * 7 + y * 13 + 5) & 255);
+    endfunction
+    reg [23:0] pal_ref [0:255];
     function [255:0] fb_word(input [24:0] a);
         integer page, w, i, p;
         begin
+            if (a >= PAGE8) begin
+                w = a - PAGE8;
+                for (i = 0; i < 32; i = i + 1)
+                    fb_word[8*i +: 8] = idx8((w % 10) * 32 + i, w / 10);
+            end else begin
             page = (a >= PAGE1) ? 1 : 0;
             w = a - (page ? PAGE1 : PAGE0);
             for (i = 0; i < 8; i = i + 1) begin
                 p = w * 8 + i;
                 fb_word[32*i +: 32] = {8'h5a, pix_fn(page, p % 1280, p / 1280)};  // the X byte is ignored
+            end
             end
         end
     endfunction
@@ -80,15 +99,18 @@ module tb_video;
 
     wire          req_tog;
     wire [24:0]   req_addr;
+    wire [7:0]    req_len;
     wire [2047:0] f_mem;
     wire [3:0]    f_wg, f_rg;
     vid_fetch fetch (
-        .pclk(pclk), .rst(rst), .req_tog(req_tog), .req_addr(req_addr),
+        .pclk(pclk), .rst(rst), .req_tog(req_tog), .req_addr(req_addr), .req_len(req_len),
         .v_valid(v_valid), .v_ready(v_ready), .v_addr(v_addr),
         .v_rvalid(v_rvalid), .v_rdata(a_rdata),
         .f_mem(f_mem), .f_wg(f_wg), .f_rg(f_rg));
 
-    reg          enable = 1'b0, base_tog = 1'b0;
+    reg          enable = 1'b0, base_tog = 1'b0, mode8 = 1'b0, pal_tog = 1'b0;
+    reg  [31:0]  pal_data = 32'd0;
+    wire         pal_ack;
     reg  [24:0]  base_line = PAGE0;
     wire         base_ack, vbl_tog, in_vbl;
     wire [15:0]  late;
@@ -98,7 +120,8 @@ module tb_video;
         .pix_clk(pix_clk), .pix_rst(pix_rst),
         .enable(enable), .base_line(base_line), .base_tog(base_tog), .base_ack(base_ack),
         .vbl_tog(vbl_tog), .in_vbl(in_vbl), .late(late),
-        .req_tog(req_tog), .req_addr(req_addr), .f_mem(f_mem), .f_wg(f_wg), .f_rg(f_rg),
+        .mode8(mode8), .pal_data(pal_data), .pal_tog(pal_tog), .pal_ack(pal_ack),
+        .req_tog(req_tog), .req_addr(req_addr), .req_len(req_len), .f_mem(f_mem), .f_wg(f_wg), .f_rg(f_rg),
         .rgb(rgb), .de(de), .hs(hs), .vs(vs));
 
     // dvi_tx's encoders, behind its input register
@@ -139,7 +162,8 @@ module tb_video;
                     if (!x_wmask[k2]) dmem[ln][8*k2 +: 8] = x_wdata[8*k2 +: 8];
             end else begin
                 if (ln >= 0) rq_d[rq_w % 64] = dmem[ln];
-                else if (x_addr >= PAGE0 && x_addr < PAGE1 + FBW) begin
+                else if ((x_addr >= PAGE0 && x_addr < PAGE1 + FBW) ||
+                         (x_addr >= PAGE8 && x_addr < PAGE8 + FB8W)) begin
                     rq_d[rq_w % 64] = fb_word(x_addr);
                     n_vreads = n_vreads + 1;
                 end else fail("a read of nothing");
@@ -207,7 +231,8 @@ module tb_video;
     reg     de_d = 1'b0, vs_d = 1'b0, hs_d = 1'b0;
     reg [31:0] late_at_frame1 = 32'd0;
     reg [2:0] vbl_s = 3'd0;
-    integer page_written = 0, page_pending = -1;
+    integer page_written = 0, page_pending = -1, show_mode = 0, mode_pending = -1;
+    reg [23:0] want_px;
     always @(posedge pix_clk) begin
         if (!pix_rst) begin
             hcount = hcount + 1;
@@ -228,8 +253,12 @@ module tb_video;
                 if (frame == 1) late_at_frame1 = late;
             end
             if (de) begin
-                if (frame >= 1 && rgb !== pix_fn(show_page, x, y)) begin
-                    fail("a pixel other than its page's");
+                want_px = show_mode ? pal_ref[idx8(x / 4, y / 4)] : pix_fn(show_page, x, y);
+                if (frame >= 1 && rgb !== want_px) begin
+                    if (errs < 3)
+                        $display("      frame %0d (%0d, %0d): %06x, not %06x", frame, x, y, rgb, want_px);
+                    fail(show_mode ? "an 8-bit pixel other than its palette colour"
+                                   : "a pixel other than its page's");
                 end
                 if (frame >= 1) pix_checked = pix_checked + 1;
                 x = x + 1;
@@ -255,6 +284,10 @@ module tb_video;
             if (page_pending >= 0) begin
                 show_page = page_pending;
                 page_pending = -1;
+            end
+            if (mode_pending >= 0) begin
+                show_mode = mode_pending;
+                mode_pending = -1;
             end
         end
     end
@@ -316,6 +349,28 @@ module tb_video;
         end
     endtask
 
+    // ---- PAL and the mode, as exts_video writes them --------------------
+    task write_pal(input [7:0] i, input [23:0] c);
+        begin
+            @(negedge pclk);
+            wait (pal_ack == pal_tog);
+            pal_data = {i, c};
+            pal_tog = ~pal_tog;
+            pal_ref[i] = c;
+        end
+    endtask
+    task write_mode(input m, input [24:0] b, input integer page);
+        begin
+            @(negedge pclk);
+            wait (base_ack == base_tog);
+            mode8 = m;
+            mode_pending = m;
+            base_line = b;
+            base_tog = ~base_tog;
+            page_pending = page;
+        end
+    endtask
+
     integer n;
     initial begin
         for (n = 0; n < 3; n = n + 1) disp[n] = 0;
@@ -339,17 +394,26 @@ module tb_video;
         wait (y == 500);
         write_base(PAGE0, 0);                     // frame 3 shows page 0
         wait (frame == FRAMES);
+        wait (y == 100);
+        for (n = 0; n < 256; n = n + 1)
+            write_pal(n, {8'(n * 37 + 11), 8'(255 - n), 8'(n ^ 8'h96)});
+        wait (y == 400);
+        write_mode(1'b1, PAGE8, 0);               // frames 5 and 6 in the 8-bit mode
+        wait (frame == FRAMES + 2);
+        wait (y == 300);
+        write_mode(1'b0, PAGE0, 0);               // frame 7 back in 32 bits
+        wait (frame == LAST);
         cpu_on = 1'b0;
         repeat (200) @(posedge pclk);
         $display("      %0d frames, %0d pixels checked, %0d TMDS data symbols decoded",
-                 FRAMES - 1, pix_checked, n_sym);
+                 LAST - 1, pix_checked, n_sym);
         $display("      %0d video words read, LATE %0d before frame 1 and %0d after; CPU %0d writes and %0d reads",
                  n_vreads, late_at_frame1, late, n_cw, n_cr);
         if (late != late_at_frame1) fail("a line was late after the first frame");
-        if (pix_checked != (FRAMES - 1) * 1280 * 720) fail("not every pixel was checked");
+        if (pix_checked != (LAST - 1) * 1280 * 720) fail("not every pixel was checked");
         if (n_cr < 1000) fail("too little CPU traffic");
         if (errs == 0)
-            $display("PASS  video: every pixel of every frame from its page, flips at the blank, TMDS decoded");
+            $display("PASS  video: every pixel of every frame from its page, flips at the blank, the 8-bit mode through the palette, TMDS decoded");
         else
             $display("FAIL  video: %0d errors", errs);
         $finish;

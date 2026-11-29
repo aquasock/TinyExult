@@ -11,7 +11,7 @@
 # tools/tang_ae350run.py build/firmware/apps/exult/exult.elf
 
 APP        := exult
-SOURCES    := main.cpp
+SOURCES    := main.cpp video8.cpp
 RT_THREADS := 1
 
 # Exult's command line, and the sampling profiler (firmware/rt/profile.c):
@@ -21,8 +21,10 @@ PROFILE_HZ ?= 0
 PROFILE_MS ?= 60000
 # TRAP_ROM=1 reports traps with the boot ROM's handler (main.cpp).
 TRAP_ROM   ?= 0
+# EXULT_SI=1 also configures Serpent Isle, which Exult then reads at start.
+EXULT_SI   ?= 0
 CPPFLAGS   += -DTV_EXULT_ARGS='"$(EXULT_ARGS)"' -DTV_PROFILE_HZ=$(PROFILE_HZ) \
-              -DTV_PROFILE_MS=$(PROFILE_MS) -DTV_TRAP_ROM=$(TRAP_ROM)
+              -DTV_PROFILE_MS=$(PROFILE_MS) -DTV_TRAP_ROM=$(TRAP_ROM) -DTV_EXULT_SI=$(EXULT_SI)
 
 app_dir  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 TOP      := $(abspath $(app_dir)/../../..)
@@ -63,7 +65,7 @@ include ../../rt/rt.mk
 
 $(BUILD)/$(APP).elf: $(DEP_LIBS)
 
-OPTS_STAMP := $(BUILD)/obj/options-$(shell echo '$(EXULT_ARGS) $(PROFILE_HZ) $(PROFILE_MS) $(TRAP_ROM)' | md5sum | cut -c1-12)
+OPTS_STAMP := $(BUILD)/obj/options-$(shell echo '$(EXULT_ARGS) $(PROFILE_HZ) $(PROFILE_MS) $(TRAP_ROM) $(EXULT_SI)' | md5sum | cut -c1-12)
 $(OPTS_STAMP):
 	@mkdir -p $(dir $@)
 	@rm -f $(BUILD)/obj/options-*

@@ -154,7 +154,7 @@ module tb_ctrl;
     wire [3:0]   f_wg;
     reg  [3:0]   f_rg = 4'd0, f_r = 4'd0, wg1 = 4'd0, wg2 = 4'd0;
     vid_fetch vfetch (
-        .pclk(pclk), .rst(x_rst), .req_tog(vreq_tog), .req_addr(vreq_addr),
+        .pclk(pclk), .rst(x_rst), .req_tog(vreq_tog), .req_addr(vreq_addr), .req_len(8'd160),
         .v_valid(v_valid), .v_ready(v_ready), .v_addr(v_addr),
         .v_rvalid(v_rvalid), .v_rdata(a_rdata),
         .f_mem(f_mem), .f_wg(f_wg), .f_rg(f_rg));
@@ -574,6 +574,14 @@ module tb_ctrl;
     task cpu_client;
         reg [24:0] a;
         begin
+`ifdef TB_HAND_READ
+            // TB_HAND_READ: hand over in the middle of a read pass, with
+            // reads of the test's in ddr3_ctl, as tools/tang_up.sh used to
+            // (DDR3-006): their words must not reach the x_ port
+            wait (dut.b_open > 8'd2);
+            $display("      handing over in test state %0d with %0d of its reads in the controller",
+                     dut.bist.state, dut.b_open);
+`endif
             @(posedge sys_clk) ext_cmd <= 8'h50;
             @(posedge sys_clk) ext_tog <= ~ext_tog;
             wait (!x_rst);

@@ -5,6 +5,11 @@
 #    being built without timers, threads or joysticks.
 #  - files/listfiles.cc: "no match" is GLOB_NOMATCH, not glibc's value 3
 #    (newlib's is -3).
+#  - imagewin/imagewin.cc and imagewin/iwin8.cc: with the image's 8-bit
+#    indexed video mode (TVV2), Image_window::show copies the shown rectangle
+#    of the 8-bit buffer to the video's page and the palette goes to the
+#    video's palette (firmware/apps/exult/video8.cpp), instead of scaling to
+#    32 bits and presenting through SDL.
 diff --git a/exult.cc b/exult.cc
 index 65e8e07..5efb874 100644
 --- a/exult.cc
@@ -50,3 +55,67 @@ index 96efabf..eabd511 100644
  		return 0;
  	default:    // error
  		if(!quiet)std::cerr << "Glob error " << err << std::endl;
+diff --git a/imagewin/imagewin.cc b/imagewin/imagewin.cc
+index 7286899..3ecc378 100644
+--- a/imagewin/imagewin.cc
++++ b/imagewin/imagewin.cc
+@@ -29,6 +29,9 @@ Boston, MA  02111-1307, USA.
+ #endif
+ 
+ #include "imagewin.h"
++#ifdef TINYEXULT
++#  include "tinyexult_video.h"
++#endif
+ 
+ #include "BilinearScaler.h"
+ #include "Configuration.h"
+@@ -898,6 +901,15 @@ void Image_window::show(int x, int y, int w, int h) {
+ 	x -= get_start_x();
+ 	y -= get_start_y();
+ 
++#ifdef TINYEXULT
++	// The AE350's video scales and colours the 8-bit buffer itself when its
++	// image has the 8-bit mode (firmware/apps/exult/video8.cpp).
++	if (tinyexult_show8(
++				ibuf->bits, ibuf->line_width, ibuf->width, ibuf->height, x, y,
++				w, h)) {
++		return;
++	}
++#endif
+ 
+ 	// we can only include guard band in the buffersize if inter_surface is not
+ 	// display_surface otherwise scalers will write out of bounds. A separate
+diff --git a/imagewin/iwin8.cc b/imagewin/iwin8.cc
+index dd5d5c3..bfc46a5 100644
+--- a/imagewin/iwin8.cc
++++ b/imagewin/iwin8.cc
+@@ -41,6 +41,9 @@ Boston, MA  02111-1307, USA.
+ #include "common_types.h"
+ #include "gamma.h"
+ #include "iwin8.h"
++#ifdef TINYEXULT
++#  include "tinyexult_video.h"
++#endif
+ 
+ #include <algorithm>
+ #include <climits>
+@@ -113,6 +116,9 @@ void Image_window8::set_palette(
+ 	if (paletted_surface != draw_surface) {
+ 		SDL_SetPaletteColors(draw_surface->format->palette, colors2, 0, 256);
+ 	}
++#ifdef TINYEXULT
++	tinyexult_palette8(colors);
++#endif
+ }
+ 
+ /*
+@@ -151,6 +157,9 @@ void Image_window8::rotate_colors(
+ 			SDL_SetPaletteColors(
+ 					draw_surface->format->palette, colors2, 0, 256);
+ 		}
++#ifdef TINYEXULT
++		tinyexult_palette8(colors);
++#endif
+ 	}
+ }
+ 

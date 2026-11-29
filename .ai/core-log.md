@@ -119,3 +119,50 @@ Measure before optimising: run Exult with the runtime's sampling profiler (`PROF
 - User Test: PASS
 
 ---
+
+## 4 COMMIT Unreleased 2026-11-29T10:22:33-07:00
+
+#### Coming From:
+
+Unreleased 2bab380
+
+#### Purpose:
+
+Profile Exult on the A25 and raise its frame rate by rebuilding the FPGA image with an 8-bit indexed video mode, carrying the fabric fix for the DDR3 hand-over race in the same rebuild.
+
+#### Outcome:
+
+Exult now draws through a new 8-bit indexed video mode and the user reported it about three times faster with no flicker; the rebuilt image also fixes DDR3-006 in the fabric. The profiler on the old image (EXULT-003) showed Exult at a flat 4.0 fps in Trinsic with 70% of the A25 in scaling its 320x180 8-bit frame to 32-bit 1280x720 and copying it, the game's own code under 1% and soft-float negligible, and 19.5 MB of the 36.6 MB read from the card being Serpent Isle's though The Black Gate was played. With the user's approval the image was rebuilt: `ctrl_glue` now holds the memory test on `0x3C 0x50` and switches only once its reads have drained, proved by a new hand-over-in-a-read-pass case in `tools/sim_ddr3_ctrl.sh` whose `MUT_HAND` mutant, the old switch, fails on `ddr3_arb`'s own check; and the video unit gained a 320x180 8-bit mode scaled four times through a 256-entry palette, CTRL bit 1 and PAL at `0xe8010018`, ID `TVV2` (VIDEO-004), whose bench checks seven frames across both modes with a new `MUT_ROW8` mutant failing, every other bench and mutant of both scripts passing as before. A first eight-seed sweep was discarded because `tools/openflow_env.sh` fell back to the unpatched nextpnr and the DDR3 I/O check lacked its vendor reference, which lives in TinyVCMI's `build/` and was copied; the sweep `build/ae350/x2` with `NEXTPNR_HIMBAECHEL` set to the patched build closed every clock on seeds 1, 3, 4, 7 and 8, and seed 8 (`ctrl.bin` SHA-256 `c0e63ef96bf32973dfa2aea37c4c7376b6c15415f0229639702ce79d2beaaf62`, pclk 106.17 MHz, bus_clk 78.91) passed the I/O and clock checks and went on the card as `/root/cores/console138k/tinyexult.bin`, `tinyvcmi5.bin` kept. On the board under TinyTang `c448406-dirty.131fec9` it trained `error 0`, lanes `1111`, 422 trials, `d 1 b 2`, the new `firmware/apps/vid8_test` drew a frame in 1.6 ms, loaded the palette in 41 us and ran 20 s at 60 fps with LATE 0. Exult's patch now sends `Image_window::show`'s rectangle of the 8-bit buffer and the palette to the mode (`firmware/apps/exult/video8.cpp`, `firmware/exult/tinyexult_video.h`), falling back on an image without it, and Serpent Isle is configured only with `EXULT_SI=1`, so a run read 26.5 MB and a new game's load fell from about 60 s to 35 s; the menu's profile was 49% `SDL_Delay`. The user drove the intro and menu and loaded Trinsic; at Iolo's greeting, as in the old image's run, input stopped reaching Exult, which a capture of `/dev/video0` showed waiting in `Get_click` with the scene drawn while about 48 INPUT requests a second returned nothing; that is recorded in EXULT-003 as open. The `TV_VID_PAL` and 8-bit definitions were added to `firmware/include/tinyvcmi.h`, and the user's TinyNode relay script power-cycled the board twice. The lessons on nextpnr, the one-wire drop, draining a shared port and bench-plus-mutant regressions went to the tinytang-skills repository at `dd87836`. DDR3-006 was revised and VIDEO-004 and EXULT-003 added to `.ai/core-reference.md`. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing, 128 unique record IDs and every record in the fast index, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 4 of 100 entries.
+
+#### Next Steps:
+
+Find why input stops reaching Exult at Iolo's greeting: record in the runtime's per-window statistics TinyTang's `polls` count from the INPUT reply's size field and the number of non-empty reports, count frames in `tinyexult_show8` so the profiler reports fps again, reproduce to the greeting with the user moving the mouse and pressing keys while it is stuck, and fix the side the counts point to, TinyTang's desk task, the BLE devices after an idle load, or the AE350 side. In the same cycle stop `tinyexult_show8` copying and writing back the whole cache on every pass of Exult's click loop, which took 53% of the A25 there. Still owed: a `TANG_RACE=1` control and power-cycled repeats on `tinyexult.bin`, the start-up's 45 s of card reads, double-buffering the 8-bit page against tearing, and audio (GAP-006); the user decides whether to carry the `ctrl_glue` fix back to TinyVCMI.
+
+#### Files Modified:
+
+- firmware/apps/exult/Makefile
+- firmware/apps/exult/main.cpp
+- firmware/apps/exult/video8.cpp
+- firmware/apps/vid8_test/Makefile
+- firmware/apps/vid8_test/main.c
+- firmware/exult/exult-1.12.1-ae350.patch
+- firmware/exult/tinyexult_video.h
+- firmware/include/tinyvcmi.h
+- fpga/ae350_ddr3/ae350_sys.sv
+- fpga/ae350_ddr3/exts_video.sv
+- fpga/ae350_ddr3/tb_video.v
+- fpga/ae350_ddr3/top.v
+- fpga/ae350_ddr3/video_ddr3.v
+- fpga/ddr3_ctrl/ctrl_glue.v
+- fpga/ddr3_ctrl/tb_ctrl.v
+- tools/ddr3_write.py
+- tools/sim_ae350_ddr3.sh
+- tools/sim_ddr3_ctrl.sh
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

@@ -93,6 +93,10 @@ module ae350_sys #(
     input  wire          vid_vbl_tog,
     input  wire          vid_in_vbl,
     input  wire [15:0]   vid_late,
+    output wire          vid_mode8,
+    output wire [31:0]   vid_pal_data,
+    output wire          vid_pal_tog,
+    input  wire          vid_pal_ack,
 
     // ddr3_perf's PCLK snapshot, for exts_perf
     input  wire [383:0]  perf_snap,
@@ -263,6 +267,10 @@ module ae350_sys #(
         .hready(video_ready),
         .hresp(video_resp),
         .enable(vid_enable),
+        .mode8(vid_mode8),
+        .pal_data(vid_pal_data),
+        .pal_tog(vid_pal_tog),
+        .pal_ack(vid_pal_ack),
         .base_line(vid_base),
         .base_tog(vid_base_tog),
         .base_ack(vid_base_ack),
