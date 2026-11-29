@@ -18,4 +18,8 @@ bool tinyexult_show8(const unsigned char *bits, int line_width, int bw, int bh,
 // nothing without the 8-bit mode.
 void tinyexult_palette8(const unsigned char *rgb);
 
+// Whether the video's palette is Exult's, as an 8-bit window's is: a
+// palette rotation then needs no redraw (Image_window::is_palettized).
+bool tinyexult_palettized();
+
 #endif

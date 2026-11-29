@@ -140,6 +140,12 @@ static void dump(void)
 	tv_put_dec((uint32_t)(cs.op_cycles[TV_CARD_OP_INPUT] / (TV_CORE_HZ / 1000u)));
 	tv_put_char('/');
 	tv_put_dec(cs.op_bytes[TV_CARD_OP_INPUT]);
+	/* TinyTang's desk polls that saw the devices, and the INPUT replies
+	   that carried anything (tv_card.h) */
+	tv_put_str(" desk=");
+	tv_put_dec(cs.input_polls);
+	tv_put_char('/');
+	tv_put_dec(cs.input_live);
 	tv_put_str("\r\n");
 	int on_line = 0;
 	for (uint32_t i = 0; i < TABLE_SIZE; i++) {

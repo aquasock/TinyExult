@@ -10,6 +10,8 @@
 #    of the 8-bit buffer to the video's page and the palette goes to the
 #    video's palette (firmware/apps/exult/video8.cpp), instead of scaling to
 #    32 bits and presenting through SDL.
+#  - imagewin/imagewin.h: with that mode the window counts as palettized, so
+#    a palette rotation redraws nothing and rotates at the faster rate.
 diff --git a/exult.cc b/exult.cc
 index 65e8e07..5efb874 100644
 --- a/exult.cc
@@ -85,6 +87,42 @@ index 7286899..3ecc378 100644
  
  	// we can only include guard band in the buffersize if inter_surface is not
  	// display_surface otherwise scalers will write out of bounds. A separate
+diff --git a/imagewin/imagewin.h b/imagewin/imagewin.h
+index 9a7db76..3d5bb5d 100644
+--- a/imagewin/imagewin.h
++++ b/imagewin/imagewin.h
+@@ -27,6 +27,9 @@ Boston, MA  02111-1307, USA.
+ #ifndef INCL_IMAGEWIN
+ #define INCL_IMAGEWIN 1
+ 
++#ifdef TINYEXULT
++#  include "tinyexult_video.h"
++#endif
+ #include "common_types.h"
+ #include "ignore_unused_variable_warning.h"
+ #include "imagebuf.h"
+@@ -351,10 +354,21 @@ class Image_window {
+ 	}
+ 
+ 	bool is_palettized() {    // Does the window have a palette?
++#ifdef TINYEXULT
++		// the AE350's video has Exult's palette (tinyexult_video.h)
++		if (tinyexult_palettized()) {
++			return true;
++		}
++#endif
+ 		return uses_palette;
+ 	}
+ 
+ 	bool fast_palette_rotate() {
++#ifdef TINYEXULT
++		if (tinyexult_palettized()) {
++			return true;
++		}
++#endif
+ 		return uses_palette || scale == 1;
+ 	}
+ 
 diff --git a/imagewin/iwin8.cc b/imagewin/iwin8.cc
 index dd5d5c3..bfc46a5 100644
 --- a/imagewin/iwin8.cc

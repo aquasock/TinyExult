@@ -23,8 +23,12 @@ PROFILE_MS ?= 60000
 TRAP_ROM   ?= 0
 # EXULT_SI=1 also configures Serpent Isle, which Exult then reads at start.
 EXULT_SI   ?= 0
+# INPUT_DEAD_EXIT_S=<s>, a diagnostic: exit once input has stopped for <s>
+# seconds (firmware/rt/card.c), so that ae350run returns TinyTang's shell.
+INPUT_DEAD_EXIT_S ?= 0
 CPPFLAGS   += -DTV_EXULT_ARGS='"$(EXULT_ARGS)"' -DTV_PROFILE_HZ=$(PROFILE_HZ) \
-              -DTV_PROFILE_MS=$(PROFILE_MS) -DTV_TRAP_ROM=$(TRAP_ROM) -DTV_EXULT_SI=$(EXULT_SI)
+              -DTV_PROFILE_MS=$(PROFILE_MS) -DTV_TRAP_ROM=$(TRAP_ROM) -DTV_EXULT_SI=$(EXULT_SI) \
+              -DTV_INPUT_DEAD_EXIT_S=$(INPUT_DEAD_EXIT_S)
 
 app_dir  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 TOP      := $(abspath $(app_dir)/../../..)
@@ -65,9 +69,11 @@ include ../../rt/rt.mk
 
 $(BUILD)/$(APP).elf: $(DEP_LIBS)
 
-OPTS_STAMP := $(BUILD)/obj/options-$(shell echo '$(EXULT_ARGS) $(PROFILE_HZ) $(PROFILE_MS) $(TRAP_ROM) $(EXULT_SI)' | md5sum | cut -c1-12)
+OPTS_STAMP := $(BUILD)/obj/options-$(shell echo '$(EXULT_ARGS) $(PROFILE_HZ) $(PROFILE_MS) $(TRAP_ROM) $(EXULT_SI) $(INPUT_DEAD_EXIT_S)' | md5sum | cut -c1-12)
 $(OPTS_STAMP):
 	@mkdir -p $(dir $@)
 	@rm -f $(BUILD)/obj/options-*
 	@touch $@
-$(call objects,main.cpp): $(OPTS_STAMP)
+# main.cpp takes the options, and the runtime's card.c INPUT_DEAD_EXIT_S: a
+# build that changed it once left card.c's diagnostic in (core-log entry 5)
+$(call objects,main.cpp) $(RT_OBJECTS): $(OPTS_STAMP)

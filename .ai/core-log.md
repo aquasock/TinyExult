@@ -166,3 +166,40 @@ Find why input stops reaching Exult at Iolo's greeting: record in the runtime's 
 - User Test: PASS
 
 ---
+
+## 5 COMMIT Unreleased 2026-11-29T11:15:39-07:00
+
+#### Coming From:
+
+Unreleased e3d43c3
+
+#### Purpose:
+
+Find why input stopped reaching Exult at Iolo's greeting and fix it, and correct the game's speed once frames had become cheap.
+
+#### Outcome:
+
+Exult now plays at Ultima VII's speed with the K06 working through both loads and the greeting, which the user confirmed; the two faults were the SDL port's tick unit and a Bluetooth leak in TinyTang. The runtime now records, per profiler window, TinyTang's count of desk polls from the INPUT reply's size field and the replies carrying input (`firmware/rt/card.c`, `firmware/rt/include/tv_card.h`, the profiler's `desk=` field), and `tinyexult_show8` counts its shows into the frame field; with them the stop read as the desk polling at 25 Hz while every reply was empty. Exult's window also now counts as palettized when the video's palette is its own (the patch's `imagewin.h` hunk), so a palette rotation no longer redraws the screen; one run with it passed the greeting and was first taken for the fix, until the stop recurred. Once frames were cheap the game ran about ten times too fast, because `firmware/sdl/SDL_systimer_tinyvcmi.c` returned microseconds where SDL and Exult's 108 uses expect milliseconds (TOOL-082); it now returns milliseconds and `SDL_Delay` waits on the cycle counter, SDL was rebuilt with `tools/build_sdl2.sh` and the user found speed and graphics right. To read TinyTang's state while the stop was live, an opt-in `INPUT_DEAD_EXIT_S` makes the program exit after that long with no input, returning the shell; `ble` then showed both LE connection objects 'disconnected ref 1 held by -', the K06 having dropped on supervision timeouts during Exult's card loads, and the reference count through the SDK placed one unreleased reference in TinyTang's `hid_by_conn()` for every whitelist reconnection, which TinyTang's entry 63 had not tested. With the user's approval TinyTang was fixed at `daf62b5` (its entry 85, BLE-025 revised): its unmodified tree first rebuilt byte for byte to the installed image, the fixed image passed its builds and 48 host tests, was flashed and reports `c448406-dirty.e4a6996`, and the K06 cycled off and on repeatedly left no object behind; under Exult it dropped during both loads and came back each time. A rebuild that dropped `INPUT_DEAD_EXIT_S` kept the diagnostic in the runtime's `card.c` because the options stamp covered only `main.cpp`, which ended that run after 45 s idle; the stamp now covers the runtime's objects too. EXULT-003 was revised and INPUT-003, which records that this board's input is a Rii K06 on TinyTang's combo slot rather than INPUT-001's Logitech pair, and TOOL-082 were added. The board is left in 2-wire mode at TinyTang's shell on `tinyexult.bin`. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing, 130 unique record IDs and every record in the fast index, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 5 of 100 entries.
+
+#### Next Steps:
+
+Saves live only in `/ram` and are lost when Exult exits or the board reloads, which cost the user a quicksave this cycle: write the savegame directory to the card, through a card write path the runtime does not yet have. Then audio (GAP-006). Smaller items wait: start-up's 45 s of card reads, `tinyexult_show8` copying on every show if speed is ever short, the `TANG_RACE=1` control and power-cycled repeats on `tinyexult.bin`, and the user's decision on carrying the tick and hand-over fixes back to TinyVCMI.
+
+#### Files Modified:
+
+- firmware/apps/exult/Makefile
+- firmware/apps/exult/video8.cpp
+- firmware/exult/exult-1.12.1-ae350.patch
+- firmware/exult/tinyexult_video.h
+- firmware/rt/card.c
+- firmware/rt/include/tv_card.h
+- firmware/rt/profile.c
+- firmware/sdl/SDL_systimer_tinyvcmi.c
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

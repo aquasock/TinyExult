@@ -48,6 +48,12 @@ struct tv_card_stats {
 	uint64_t op_cycles[4];
 	uint32_t stat_hits;	/* STATs answered from the kept answers */
 	uint32_t cache_blocks;	/* blocks the cache holds */
+	/* INPUT replies: TinyTang's count of its desk's polls that saw the
+	   keyboard and mouse, as of the last reply (tang_osd_input_t.polls, in
+	   the reply's size field), and the replies that carried anything:
+	   movement or wheel, or buttons, modifiers or keys other than the
+	   last reply's */
+	uint32_t input_polls, input_live;
 };
 /* Write "TVF <opens> <hits> <misses> <bytes fetched> <path>" for each file
    whose counts changed since the last call, ending each line with end_line

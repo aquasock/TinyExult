@@ -15,6 +15,9 @@
 #include "../../exult/tinyexult_video.h"
 #include "tinyvcmi.h"
 
+// the SDL driver's (firmware/sdl/SDL_tinyvcmivideo.c), linked with it
+extern "C" volatile unsigned long tv_video_frames;
+
 namespace {
 
 // Above the 32-bit pages at TV_VIDEO_BASE, inside the 16 MiB the runtime's
@@ -63,6 +66,10 @@ bool tinyexult_show8(const unsigned char *bits, int line_width, int bw, int bh,
 		std::memcpy(page + r * TV_VID8_WIDTH + x, bits + r * line_width + x, w);
 	// the video reads the DDR3, not the cache
 	tv_dcache_wbinval();
+	// the profiler's frame count (firmware/rt/profile.c), which the SDL
+	// driver's present keeps when Exult draws through SDL: here it counts
+	// shows, of which Exult may make several a frame
+	tv_video_frames = tv_video_frames + 1;
 	if (!shown) {
 		// BASE and the mode are both taken at the next vertical blank
 		TV_VID_BASE = PAGE8;
@@ -70,6 +77,11 @@ bool tinyexult_show8(const unsigned char *bits, int line_width, int bw, int bh,
 		shown = true;
 	}
 	return true;
+}
+
+bool tinyexult_palettized()
+{
+	return have_mode8();
 }
 
 void tinyexult_palette8(const unsigned char *rgb)

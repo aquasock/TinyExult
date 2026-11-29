@@ -334,6 +334,35 @@ int tv_card_input(struct tv_card_input *in)
 	in->buttons = p[6];
 	in->mods = p[7];
 	memcpy(in->keys, p + 8, 6);
+	/* for the profiler: whether TinyTang's desk still sees the devices,
+	   and whether anything is coming from them (EXULT-003) */
+	static uint8_t last[8];
+	stats.input_polls = size;
+	if (in->dx || in->dy || in->wheel || memcmp(last, p + 6, 8) != 0)
+		stats.input_live++;
+	memcpy(last, p + 6, 8);
+#if defined(TV_INPUT_DEAD_EXIT_S) && TV_INPUT_DEAD_EXIT_S > 0
+	/* Diagnostic: once input has come and then nothing has for
+	   TV_INPUT_DEAD_EXIT_S seconds, end the program, so that ae350run, which
+	   the INPUT requests otherwise keep busy for ever, returns TinyTang's
+	   shell while its Bluetooth state is still the stalled one (EXULT-003). */
+	{
+		static uint32_t live_seen;
+		static uint64_t live_at;
+		const uint64_t now = tv_cycles64();
+		if (stats.input_live != live_seen) {
+			live_seen = stats.input_live;
+			live_at = now;
+		} else if (live_seen > 0 &&
+			   now - live_at > (uint64_t)TV_INPUT_DEAD_EXIT_S * TV_CORE_HZ) {
+			printf("TinyExult INPUT dead for %u s: desk polls %lu, reports with input %lu; exiting\n",
+			       (unsigned)TV_INPUT_DEAD_EXIT_S, (unsigned long)size,
+			       (unsigned long)live_seen);
+			fflush(stdout);
+			_Exit(9);
+		}
+	}
+#endif
 	return 0;
 }
 

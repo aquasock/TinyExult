@@ -36,8 +36,11 @@ Uint64 SDL_GetTicks64(void)
     if (!ticks_started) {
         SDL_TicksInit();
     }
-    /* microseconds, so a 60 Hz frame (16,666 us) keeps its resolution */
-    return tv_cycles64() / (TV_CORE_HZ / 1000000u);
+    /* Milliseconds, as SDL specifies and its callers assume.  This returned
+       microseconds until TinyExult's core-log entry 5, which ran Exult's
+       game clock a thousand times fast: every timed event was always due,
+       so the game ran as fast as its loop. */
+    return tv_cycles64() / (TV_CORE_HZ / 1000u);
 }
 
 Uint64 SDL_GetPerformanceCounter(void)
@@ -57,8 +60,9 @@ void SDL_Delay(Uint32 ms)
     if (!ticks_started) {
         SDL_TicksInit();
     }
-    until = SDL_GetTicks64() + (uint64_t)ms * 1000u;
-    while (SDL_GetTicks64() < until) {
+    /* on the cycle counter itself, with no divide each pass */
+    until = tv_cycles64() + (uint64_t)ms * (TV_CORE_HZ / 1000u);
+    while (tv_cycles64() < until) {
         /* spin: no interrupts to sleep on */
     }
 }
