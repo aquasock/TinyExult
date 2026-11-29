@@ -1,0 +1,52 @@
+# Exult v1.12.1 for the AE350 (TinyExult).  Applied by tools/build_exult.sh to
+# exult/exult at cacb4f584901dab59ff288c750d3622d3378435b.
+#  - exult.cc: main is tinyexult_main, run by firmware/apps/exult/main.cpp on a
+#    thread of its own; SDL is initialised with video only, the port's SDL
+#    being built without timers, threads or joysticks.
+#  - files/listfiles.cc: "no match" is GLOB_NOMATCH, not glibc's value 3
+#    (newlib's is -3).
+diff --git a/exult.cc b/exult.cc
+index 65e8e07..5efb874 100644
+--- a/exult.cc
++++ b/exult.cc
+@@ -265,7 +265,12 @@ void do_cleanup_output() {
+ #	define EXULT_IMAGE_SUFFIX "pcx"
+ #endif    // HAVE_PNG_H
+ 
++#ifdef TINYEXULT
++// TinyExult: firmware/apps/exult/main.cpp runs this on a thread of its own.
++int tinyexult_main(int argc, char* argv[]) {
++#else
+ int main(int argc, char* argv[]) {
++#endif
+ 	bool needhelp    = false;
+ 	bool showversion = false;
+ 	int  result;
+@@ -780,8 +785,14 @@ int Handle_device_connection_event(void* userdata, SDL_Event* event) {
+  *  Initialize and create main window.
+  */
+ static void Init() {
++#ifdef TINYEXULT
++	// TinyExult: SDL is built with video and events only, without timers,
++	// threads or joysticks.
++	const Uint32 init_flags = SDL_INIT_VIDEO;
++#else
+ 	const Uint32 init_flags
+ 			= SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER;
++#endif
+ #ifdef NO_SDL_PARACHUTE
+ 	const Uint32 parachute = SDL_INIT_NOPARACHUTE;
+ #else
+diff --git a/files/listfiles.cc b/files/listfiles.cc
+index 96efabf..eabd511 100644
+--- a/files/listfiles.cc
++++ b/files/listfiles.cc
+@@ -156,7 +156,7 @@ static int U7ListFilesImp(const std::string& path, FileList& files,bool quiet) {
+ 		}
+ 		globfree(&globres);
+ 		return 0;
+-	case 3:    // no matches
++	case GLOB_NOMATCH:    // no matches (3 in glibc, -3 in newlib)
+ 		return 0;
+ 	default:    // error
+ 		if(!quiet)std::cerr << "Glob error " << err << std::endl;

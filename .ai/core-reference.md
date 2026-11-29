@@ -147,6 +147,7 @@ Topic IDs are the `record_id` prefix. An entry reserves a namespace; it does not
 | How does VCMI get a drawn frame to the screen? | VCMI | VCMI-004 |
 | What does VCMI 1.7.5 demand of the AE350 runtime? | VCMI | VCMI-005 |
 | Which Exult release is pinned, under what licence, and what does it need to build? | EXULT | EXULT-001 |
+| What did Exult need to build and run on the AE350, how far does it get, and what does the GOG data contain? | EXULT | EXULT-002 |
 | Which open-flow gaps block DDR3 today? | TOOL | TOOL-001 |
 | Which required DDR3 PHY primitives are currently placeable? | TOOL | TOOL-002 |
 | What has been measured for the GW5AST DDRDLL? | TOOL | TOOL-003 |
@@ -228,6 +229,7 @@ Topic IDs are the `record_id` prefix. An entry reserves a namespace; it does not
 | What did VCMI itself need to build and run on the AE350, and how far does it get? | TOOL | TOOL-078 |
 | Where does VCMI's time go on the A25, and how is it profiled? | TOOL | TOOL-079 |
 | What did the card cache change, and what costs the AI's turns now? | TOOL | TOOL-080 |
+| Does newlib implement glob, and how do its glob.h flags differ from POSIX's? | TOOL | TOOL-081 |
 | Why did the Gowin control miss PCLK timing? | TOOL | TOOL-028 |
 | Which sources and licenses constrain reuse? | PROV | PROV-001 |
 | Where do this reference's imported records come from, and how are they read here? | PROV | PROV-002 |
@@ -276,6 +278,7 @@ VCMI-003: "Single-player VCMI 1.7.5 runs the client and local server over an in-
 VCMI-004: "VCMI draws into a streaming ARGB8888 texture through a persistent screen surface that aliases its pixels and is updated in place, and presents with RenderCopy and RenderPresent; TinyVCMI makes that texture the shown page so the copy is skipped, 183.4 to 57.1 ms for a full redraw and 3.05 ms for a small update"
 VCMI-005: "VCMI 1.7.5 uses 14 std::thread sites in 13 files, oneTBB in 26, boost::filesystem in 92, 260 distinct SDL_ symbols, and double or float in most of client and lib; Boost.Locale and Boost.DateTime appear in one file each"
 EXULT-001: "Exult v1.12.1 (commit cacb4f58, 2026-01-08) is the latest release and the last on SDL2 (>= 2.0.16); it needs C++17 and Ogg/Vorbis and is GPL-2.0-or-later; master (1.13.1git) has moved to SDL3"
+EXULT-002: "Exult v1.12.1 builds for the AE350 as one 4.1 MB-text program with a two-change patch and a hand config.h, reads the GOG Black Gate and Serpent Isle (identities FORGE and SILVER SEED) from the card, and dies at its first SDL clear and present with program memory overwritten by the clear's colour, not yet explained"
 TOOL-001: "The current open flow supports the AE350 and SDR SDRAM design but not the complete Gowin DDR3 PHY/controller netlist"
 TOOL-002: "Yosys declares all required PHY cells; the GW5AST backend places and routes static IODELAY, CLKDIV, the bottom-left DDRDLL with LOCK, and the DQS, OSER8_MEM and IDES8_MEM of all four lanes, and all of them pack to the vendor's fuses, but only in-process because the DDR3-bank guard refuses any image with a bank 6/7 pad"
 TOOL-003: "DDRDLL is a two-cell macro: ports in the column-1 tile, configuration fuses in the corner, LOCK on a dedicated row-99 escape now modelled as a fuse-free node, CLKIN from CLK0 (feature 5) or HCLK lane n (features 21 and 4-n); open flow covers the bottom-left master only"
@@ -355,6 +358,7 @@ TOOL-076: "The xPack toolchain is single-threaded; GCC 15.2.0 rebuilt with POSIX
 TOOL-077: "zlib, minizip-ng, libsquish, Boost 1.90 (without Locale) and oneTBB 2022.3 build and run on the A25 with the threaded toolchain, given firmware/rt's POSIX supplements, a forced Boost platform, atomics declared always lock-free (true on one hart) and a four-place oneTBB patch"
 TOOL-079: "VCMI on the A25 waits on the card while loading (86%) and in the AI's first turns (95%), spends its drawing in SDL blits (battle 16 fps, 57% Blit1to4), and its AI computation is under 0.2%; profiled at 1 kHz from the PLMT timer"
 TOOL-080: "Keyed by path with STATs kept and 384 MiB of blocks, the card cache cut VCMI's start and first map from 253 MB to 28 MB and 734 s to 153 s; the AI's turns, about a minute each, are now bound by drawing (card 6%, AI 3%)"
+TOOL-081: "The xPack newlib declares glob and globfree in an old BSD glob.h (GLOB_NOMATCH -3, GLOB_ABEND for GLOB_ABORTED, no GLOB_NOESCAPE, quoting only with GLOB_QUOTE) and implements neither; firmware/rt/glob.c provides them"
 TOOL-078: "VCMI 1.7.5 builds static with MiSTer's options and reaches its main menu on HDMI in about 12 minutes, given int32_t as int in the toolchain, its own code-page converter and event loop, /card and /ram directories, video-only SDL and 8 MiB thread stacks"
 TOOL-031: "LiteDRAM's control layer alone generates, synthesises and places in the open flow at ~1% of the LUTs, with none of TOOL-025's three gaps"
 TOOL-030: "Closed-page scatter READs do not reach the read capture in the open or the vendor build of the same RTL; no cadence, gate position or shared RCLKSEL recovers them, and failing READs return other rows' patterns"
@@ -1606,6 +1610,19 @@ PROV-002: "This reference began as a copy of TinyVCMI's at 3525a24 (v0.2.0); imp
     - "build/runs/vcmi-53-cache.log, vcmi-53-cache2.log, vcmi-53-cache3.log, vcmi-53-skip.log and vcmi-53-skip2.log with their ELFs and maps, card_test-53a.log and card_test-evict-53a.log, not committed; core-log entry 53"
   verification: "Measured on the board on 2026-11-28 (core-log entry 53) under TinyTang c46548b in 2-wire mode on seed 8 of build/ae350/e1, five VCMI runs on Arrogance with the new cache, the first three ending in a stalled battle and two spectator crashes that the patch now guards, the last playing day 1 through into day 2 without a fault. The user watched a battle and judged its frame rate good, and reported the battle window reopening at every creature's turn. Turn times are read from 30-second profile windows, so each is known to about 30 s."
 
+
+- record_id: TOOL-081
+  topic_id: TOOL
+  title: "newlib declares glob in an old BSD header and does not implement it"
+  status: VERIFIED
+  verified_date: 2026-11-28
+  statement: "The newlib 4.5.0 that the xPack riscv-none-elf-gcc 15.2.0-1 ships (copied into TinyVCMI's threaded sysroot) has include/glob.h declaring glob and globfree, from the old BSD header: GLOB_APPEND 0x1 to GLOB_NOSORT 0x20, GLOB_ALTDIRFUNC, GLOB_BRACE, GLOB_MAGCHAR, GLOB_NOMAGIC, GLOB_QUOTE 0x400, GLOB_TILDE and GLOB_LIMIT, errors GLOB_NOSPACE -1, GLOB_ABEND -2 and GLOB_NOMATCH -3, and no GLOB_NOESCAPE or GLOB_ABORTED; libc.a defines neither function, nor fnmatch. glibc's GLOB_NOMATCH is 3, and Exult v1.12.1's files/listfiles.cc tests the literal 3."
+  consequence: "firmware/rt/glob.c implements glob and globfree for the runtime with patterns in the last path component only, POSIX quoting under glibc's header and GLOB_QUOTE's under newlib's, GLOB_ABEND standing for GLOB_ABORTED, a cleared gl_offs without GLOB_DOOFFS and the array freed after a failure, since callers such as Exult free only after a success; tests/host/glob_test.c checks it on the host under AddressSanitizer and UBSan, and three planted faults (the leading-dot rule, a negated bracket, gl_offs) each failed it."
+  sources:
+    - "TinyExult build/toolchain/sysroot/include/glob.h; riscv-none-elf-nm of build/toolchain/sysroot/lib/libc.a"
+    - "TinyExult firmware/rt/glob.c, tests/host/glob_test.c, tests/host/run.sh; core-log entry 2"
+    - "github.com/exult/exult at cacb4f58, files/listfiles.cc (U7ListFilesImp)"
+  verification: "Read from the header and the archive's symbols on 2026-11-28; the implementation passed the host tests and linked into Exult, whose glob calls on the board returned without fault. Whether Exult's mod and save listing through it is right on the board has not been checked, Exult not yet reaching a menu."
 - record_id: TOOL-031
   topic_id: TOOL
   title: "LiteDRAM's control layer builds in the open flow without its PHY"
@@ -1961,6 +1978,20 @@ PROV-002: "This reference began as a copy of TinyVCMI's at 3525a24 (v0.2.0); imp
     - "github.com/exult/exult, master at 656700524b17: configure.ac (AC_INIT 1.13.1git, PKG_CHECK_MODULES sdl3 and sdl3-image)"
     - "GitHub API for exult/exult, read 2026-11-28: releases (v1.12.1 published 2026-01-08T11:51:22Z; snapshot-v1.13.1.20261124 the newest), tags, licence GPL-2.0"
   verification: "Read from the upstream repository through the GitHub API on 2026-11-28; nothing has been built yet. The build requirements are configure.ac's checks, not a build's outcome, and what Exult needs at run time (threads, files, memory, rendering) is not yet known."
+
+- record_id: EXULT-002
+  topic_id: EXULT
+  title: "Exult v1.12.1 builds and starts on the AE350 and dies at its first screen clear"
+  status: VERIFIED
+  verified_date: 2026-11-29
+  statement: "Exult v1.12.1 (EXULT-001) builds for the AE350 from its own sources (tools/exult_sources.py lists the 226 C and C++ sources of the exult program from its Makefile.am files) against TinyVCMI's runtime with cooperative threads, SDL2 2.32.10 and zlib 1.3.1, libogg 1.3.6 and libvorbis 1.3.7, with firmware/exult/config.h in place of the configure-generated header and firmware/exult/exult-1.12.1-ae350.patch, which renames exult.cc's main, initialises SDL with SDL_INIT_VIDEO only (it asks for SDL_INIT_TIMER and SDL_INIT_GAMECONTROLLER, which the port's SDL compiles out) and tests glob's no-match result as GLOB_NOMATCH rather than glibc's 3. The program needed glob and globfree (TOOL-081) and SDL's dummy SDL_OpenURL backend and nothing else from the runtime; its game loop is single-threaded, the only thread being the low-level MIDI driver's. Its text is 4,075,413 bytes and its loadable image 4.1 MB. Its own data, exult.flx, exult_bg.flx and exult_si.flx (167,884, 2,554,947 and 10,701,911 bytes), and the index headers its sources include are built on the host by its expack (tools/build_exult_data.sh). The GOG installers setup_ultima_vii_-_the_black_gate_1.0_(22308).exe and setup_ultima_vii_-_serpent_isle_1.0_(22308).exe, unpacked with innoextract 1.9, hold STATIC directories of 193 files (18 MB) and 215 files (22 MB), music as MT-32 and AdLib XMIDI (MT32MUS.DAT, ADLIBMUS.DAT) and no Ogg music; Exult identifies them as FORGE (The Black Gate with Forge of Virtue) and SILVER SEED (Serpent Isle with The Silver Seed). On the board Exult prints its version, finds both games and both add-ons through the card file service, brings up SDL video and checks its rendering support, then, in Image_window::create_surface after SDL_CreateWindow, SDL_CreateRenderer, SDL_SetWindowSize to the same size and SDL_RenderClear, fails during the first SDL_RenderPresent: across eight runs the trap varied (an instruction fetch at 0xff000000, a load through 0xff000008 or 0xff00000c in newlib's stdout or libstdc++'s cout locale, a store to 0x4 after a callee-saved register came back 0, the runtime's own trap handler faulting on its code), and in every case program memory in the DDR3 had been overwritten with 0xff000000, the clear's colour in ARGB8888. A heap walker run at every malloc, calloc, realloc and free found the chunk chain intact up to the fault. With fullscreen off the result was the same. Image_window's constructor leaves screen_renderer and screen_texture uninitialised (Exult's own; harmless on this path, both being assigned before use). firmware/apps/resize_test, the same window, renderer, resize, clear and present sequence in a small program, turned the HDMI picture the clear's colour on its first run, then stopped with the fabric's STALL report on reading the page back with the raster on (RAML 0x7f0020c0), and on its second run, with the raster off for the read-back, stopped with a STALL report on the program's first access (RAML 0x40000000) before printing."
+  consequence: "The port's software is in place and Exult reaches its window; what stops it is unexplained. The colour landing in program memory, the varying victim and the STALL reports in the same session point at TinyVCMI's open DDR3 read fault (its core-log entry 31: a read reply that never returns, suspected to desynchronise ddr3_arb's read tag FIFO, clustering in some periods), under which a cache-line fill could receive another line's data; that is a hypothesis, not a measurement, and Exult's own path (the software renderer after a window-surface invalidation, which VCMI never exercised) is not ruled out. resize_test separates the two once the board passes TinyVCMI's known-good programs again."
+  sources:
+    - "TinyExult firmware/apps/exult (main.cpp, Makefile with TRAP_ROM and HEAPCHECK, heapcheck.c), firmware/exult/config.h and exult-1.12.1-ae350.patch, firmware/apps/resize_test, firmware/rt/glob.c, tools/build_exult.sh, tools/build_exult_data.sh, tools/build_exult_deps.sh, tools/exult_sources.py"
+    - "github.com/exult/exult at cacb4f584901dab59ff288c750d3622d3378435b: imagewin/imagewin.cc (static_init, create_surface, try_scaler), imagewin/imagewin.h (the Image_window constructor), files/listfiles.cc, gamemgr/modmgr.cc"
+    - "TinyExult build/runs/exult-1.log to exult-8.log, resize-1.log and resize-2.log, put-exult.log and up-*/, not committed; core-log entry 2"
+    - "TinyVCMI .ai/core-log.md entry 31 (the lost DDR3 read and the STALL report) and entry 44 (what the watchdog counts)"
+  verification: "Built and run on the board on 2026-11-28 and 29 in 2-wire mode under TinyTang c448406-dirty.131fec9, on TinyVCMI v0.2.0's AE350 image (build/ae350/u2/s2, the card's tinyvcmi5.bin) at 5 Mbaud, every bring-up training error 0, lanes 1111, 422 trials, d 1 b 2, warm, the board power-cycled about ten times by the relay script within the hour. The traps were read with TRAP_ROM=1, which reports through the boot ROM's handler in block RAM, after the runtime's handler, itself in the DDR3, looped on its own code. The cause of the overwrite is not established."
 
 - record_id: PROV-001
   topic_id: PROV

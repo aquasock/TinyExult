@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Exult on the AE350.  Exult's main (exult.cc, renamed tinyexult_main by
+// firmware/exult/exult-1.12.1-ae350.patch) runs on a thread of its own with
+// a large stack in the DDR3, since the boot stack is small; this thread waits
+// for it and reports how it ended.
+//
+// Before it starts, Exult's configuration is written to /ram/exult.cfg and
+// HOME set to /ram: Exult writes its configuration back, and its saves and
+// the running game's gamedat directory, so every path it writes is in /ram,
+// and every path it only reads is on the card (/card, TinyTang's card file
+// service, PROT-005).  The card holds:
+//   exult/data          Exult's exult.flx, exult_bg.flx, exult_si.flx
+//                       (tools/build_exult_data.sh)
+//   exult/blackgate     The Black Gate's STATIC directory
+//   exult/serpentisle   Serpent Isle's STATIC directory
+// The command line is TV_EXULT_ARGS and, with TV_PROFILE_HZ set, the sampling
+// profiler runs from the start (Makefile).
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <pthread.h>
+#include <string>
+#include <vector>
+
+#include "tv_profile.h"
+
+int tinyexult_main(int argc, char *argv[]);
+
+static constexpr size_t exult_stack = 16u << 20;
+static int exit_code = -1;
+
+// The game area is 320x180, which the video path scales by 4 to exactly
+// 1280x720.  Sound is off: SDL is built without audio.
+static const char config_text[] =
+	"<config>\n"
+	" <disk>\n"
+	"  <data_path>/card/exult/data</data_path>\n"
+	"  <game>\n"
+	"   <blackgate>\n"
+	"    <path>/card/exult/blackgate</path>\n"
+	"    <static_path>/card/exult/blackgate/static</static_path>\n"
+	"    <savegame_path>/ram/exult/blackgate</savegame_path>\n"
+	"    <gamedat_path>/ram/exult/blackgate/gamedat</gamedat_path>\n"
+	"   </blackgate>\n"
+	"   <serpentisle>\n"
+	"    <path>/card/exult/serpentisle</path>\n"
+	"    <static_path>/card/exult/serpentisle/static</static_path>\n"
+	"    <savegame_path>/ram/exult/serpentisle</savegame_path>\n"
+	"    <gamedat_path>/ram/exult/serpentisle/gamedat</gamedat_path>\n"
+	"   </serpentisle>\n"
+	"  </game>\n"
+	" </disk>\n"
+	" <audio>\n"
+	"  <enabled>no</enabled>\n"
+	"  <speech><enabled>no</enabled></speech>\n"
+	"  <midi><enabled>no</enabled></midi>\n"
+	" </audio>\n"
+	" <video>\n"
+	"  <display><width>1280</width><height>720</height></display>\n"
+	"  <game><width>320</width><height>180</height></game>\n"
+	"  <scale>4</scale>\n"
+	"  <scale_method>point</scale_method>\n"
+	"  <fill_mode>fit</fill_mode>\n"
+	"  <fill_scaler>point</fill_scaler>\n"
+	"  <share_video_settings>yes</share_video_settings>\n"
+	"  <fullscreen>no</fullscreen>\n"
+	" </video>\n"
+	"</config>\n";
+
+static bool write_config()
+{
+	std::FILE *f = std::fopen("/ram/exult.cfg", "w");
+	if (!f)
+		return false;
+	bool ok = std::fputs(config_text, f) >= 0;
+	return std::fclose(f) == 0 && ok;
+}
+
+static void *run(void *)
+{
+	static std::vector<std::string> words;
+	static std::vector<char *> argv;
+	words.push_back("exult");
+	words.push_back("-c");
+	words.push_back("/ram/exult.cfg");
+	std::string args = TV_EXULT_ARGS;
+	for (size_t at = 0; at < args.size();) {
+		size_t end = args.find(' ', at);
+		if (end == std::string::npos)
+			end = args.size();
+		if (end > at)
+			words.push_back(args.substr(at, end - at));
+		at = end + 1;
+	}
+	for (auto &w : words)
+		argv.push_back(w.data());
+	argv.push_back(nullptr);
+	try {
+		exit_code = tinyexult_main((int)words.size(), argv.data());
+	} catch (const std::exception &e) {
+		std::printf("TinyExult threw: %s\n", e.what());
+	} catch (...) {
+		std::printf("TinyExult threw an unknown exception\n");
+	}
+	return nullptr;
+}
+
+int main()
+{
+	std::printf("TinyExult 1.12.1, args \"%s\"\n", TV_EXULT_ARGS);
+	setenv("HOME", "/ram", 1);
+#if TV_TRAP_ROM
+	// Diagnostic: report traps with the boot ROM's handler (trap_entry in
+	// firmware/boot/crt0.S, at 0x80000068 in the ROM the image carries),
+	// which runs from block RAM and repeats its report every second, so a
+	// trap that also breaks the program's own code in the DDR3 is still
+	// reported.
+	std::printf("TinyExult: traps go to the boot ROM's handler\n");
+	__asm__ volatile("csrw mtvec, %0" ::"r"(0x80000068u));
+#endif
+	if (!write_config()) {
+		std::printf("TinyExult: cannot write /ram/exult.cfg\n");
+		return 2;
+	}
+	if (TV_PROFILE_HZ) {
+		int rc = tv_profile_start(TV_PROFILE_HZ, TV_PROFILE_MS);
+		std::printf("TinyExult profiler %s: %d Hz, a window every %d ms\n", rc ? "FAILED" : "on",
+			    TV_PROFILE_HZ, TV_PROFILE_MS);
+	}
+	std::fflush(stdout);
+	pthread_attr_t attr;
+	pthread_t thread;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, exult_stack);
+	if (pthread_create(&thread, &attr, run, nullptr) != 0) {
+		std::printf("TinyExult: no thread to run it on\n");
+		return 2;
+	}
+	pthread_join(thread, nullptr);
+	if (TV_PROFILE_HZ)
+		tv_profile_stop();
+	std::printf("TinyExult ended, code %d\n", exit_code);
+	return exit_code;
+}
