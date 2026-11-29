@@ -16,7 +16,10 @@
 #    to follow tangload, which leaves UART1 at 2 Mbaud.
 #
 # Logs go to build/runs/up-<time>/.  Set TANG_PORT to override the console,
-# TANG_BAUD to 2000000 for a 2 Mbaud image.
+# TANG_BAUD to 2000000 for a 2 Mbaud image.  The hand-over stops the memory
+# test first (tools/ddr3_write_probe.py handover); TANG_RACE=1 hands over with
+# it running, the old order that puts ddr3_arb's read tags out of step, as a
+# control only.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -46,7 +49,7 @@ grep -a 'lane errors' "$logs/ctrl.log" | tail -1 | grep -q '\[0, 0, 0, 0\]' ||
 	{ echo "memory test errors: $logs/ctrl.log" >&2; exit 1; }
 
 timeout 180 python3 "$root/tools/ddr3_write_probe.py" --port "$port" handover \
-	--soak 30 --listen 1 > "$logs/handover.log" 2>&1
+	--soak 30 --listen 1 ${TANG_RACE:+--race} > "$logs/handover.log" 2>&1
 grep -aq 'handed over' "$logs/handover.log" ||
 	{ echo "hand-over failed: $logs/handover.log" >&2; exit 1; }
 
@@ -55,4 +58,5 @@ grep -aq "now at $baud" "$logs/baud.log" ||
 	{ echo "fpgabaud failed: $logs/baud.log" >&2; exit 1; }
 
 grep -a 'training:' "$logs/ctrl.log"
+grep -aE 'memory test stopped|--race' "$logs/handover.log"
 echo "up: $image trained, handed over, UART1 at $baud; logs in $logs"

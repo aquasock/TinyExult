@@ -1400,6 +1400,9 @@ def main() -> int:
                     help="seconds to print the AE350's UART output for")
     ho.add_argument("--soak", type=float, default=0,
                     help="first run the memory test this many seconds, which must stay clean")
+    ho.add_argument("--race", action="store_true",
+                    help="hand over with the memory test still running, the order that "
+                         "puts ddr3_arb's read tags out of step (a control only)")
     mg = sub.add_parser("margin", help="the controller image: each lane's read delay stepped away "
                                        "from where training left it, under the memory test")
     mg.add_argument("--lanes", type=int, nargs="+", default=[0, 1, 2, 3])
@@ -1816,6 +1819,26 @@ def main() -> int:
                 if c["err"] or any(c["lane_err"]):
                     print("the memory test failed; no hand-over")
                     return 1
+            # The hand-over switches ctrl_glue's sel_x at once.  Reads the
+            # memory test has already given ddr3_ctl then return as the x_
+            # port's, ddr3_arb pops a tag for each with none pushed, and its
+            # tag FIFO stays out of step for good: harmless while only the CPU
+            # reads, but once the video fetcher reads too, words go to the
+            # wrong client (TinyExult core-log entry 3).  So the test is held
+            # in reset first (0x3C 0x20), and the status read that follows,
+            # milliseconds of link time, lets its last reads drain.  --race
+            # keeps the old order, the test running, as the control.
+            if not args.race:
+                core.request(0x3C, 0x20)
+                time.sleep(0.05)
+                c = core.ctrl()
+                print(f"memory test stopped: running {c['running']}, state {c['state']}")
+                if c["running"] or c["state"]:
+                    print("the memory test did not stop; no hand-over")
+                    return 1
+            else:
+                c = core.ctrl()
+                print(f"hand-over with the memory test running (--race): state {c['state']}")
             core.request(0x3C, 0x50)
             print("handed over: the controller and the UART are the AE350's")
             t0 = time.time()

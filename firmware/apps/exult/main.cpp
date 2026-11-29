@@ -16,10 +16,12 @@
 //   exult/serpentisle   Serpent Isle's STATIC directory
 // The command line is TV_EXULT_ARGS and, with TV_PROFILE_HZ set, the sampling
 // profiler runs from the start (Makefile).
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <pthread.h>
+#include <sys/stat.h>
 #include <string>
 #include <vector>
 
@@ -70,6 +72,14 @@ static const char config_text[] =
 
 static bool write_config()
 {
+	// Exult makes only the last directory of its savegame and gamedat paths
+	// (U7mkdir, gamemgr/modmgr.cc), so the directory above them must exist,
+	// or a new game fails to write gamedat/npc.dat (core-log entry 3).
+	static const char *const dirs[] = { "/ram/exult", "/ram/exult/blackgate",
+					    "/ram/exult/serpentisle" };
+	for (const char *d : dirs)
+		if (mkdir(d, 0755) != 0 && errno != EEXIST)
+			return false;
 	std::FILE *f = std::fopen("/ram/exult.cfg", "w");
 	if (!f)
 		return false;

@@ -87,3 +87,35 @@ Establish whether the board's DDR3 path is healthy before changing any software:
 - User Test: NOT RUN
 
 ---
+
+## 3 COMMIT Unreleased 2026-11-29T07:59:24-07:00
+
+#### Coming From:
+
+Unreleased 04dce10
+
+#### Purpose:
+
+Establish whether the board's DDR3 path was healthy, find what killed Exult at its first present, and run Exult to its menu and into a game with the user driving it.
+
+#### Outcome:
+
+Exult v1.12.1 now runs on the A25 into a new Black Gate game, which the user drove from the intro and menu to the opening scene in Trinsic with Iolo's greeting drawn correctly on HDMI, slowly; the cause of entry 2's failure was a race in the DDR3 hand-over, not Exult or SDL. After a cold power-up in 2-wire mode under TinyTang `c448406-dirty.131fec9` on `tinyvcmi5.bin` at 5 Mbaud, with every bring-up training `error 0`, lanes `1111`, 422 trials, `d 1 b 2` and the controller's own memory test clean, `ddr3_test` (built from the imported source) passed its full 1022 MiB twice from the A25, but this repository's `sdl_test` stopped at its first present with the A25 sending `0x0d` without end, a reload stalled on the boot ROM's first DDR3 read, two more loads passed `ddr3_test`, and TinyVCMI's own `sdl_test` build stopped at the same point, printing a truncated trap report until the board fell to 1-wire mode, which the user says it sometimes does on a hang; the user saw a black screen with distorted pixels at the left. Decoding the STALL report's `ST` word, `ddr3_arb`'s state, showed a word returned to the CPU with no CPU read open and the read-tag FIFO's read pointer 17 and 5 entries ahead of its write pointer with the video off, and the code explains it: `ctrl_glue`'s hand-over command `0x3C 0x50` switches the controller to the AE350 at once while `ddr3_bist` is still running, which `tools/tang_up.sh` did after its 30 s soak, so reads the test had in flight return as the CPU's and the tags stay out of step for good, harmless until the video reads too, when the A25's cache fills receive frame-buffer words and the video the CPU's. This is recorded as DDR3-006 and is the likeliest cause of TinyVCMI's entry 31 as well. With the user's approval the fix for now is in the tools: `tools/ddr3_write_probe.py handover` stops the test (`0x3C 0x20`) and reads the status before sending `0x50`, `--race` keeps the old order as a control, and `tools/tang_up.sh` passes it under `TANG_RACE=1` and prints how it handed over. On the first load so made both `sdl_test` builds exited 0, `resize_test` reported OK with its canary untouched, and Exult reached its menu, but a new game exited 2 failing to write `gamedat/npc.dat`, because Exult's `U7mkdir` makes only the last directory of its savegame and gamedat paths and nothing made `/ram/exult`; `firmware/apps/exult/main.cpp` now makes `/ram/exult` and both games' directories before Exult starts. The next run on that load stopped after `VideoInit` when the board's console dropped, cause not read, and the user rebooted the board; on a fresh load the user started a new game, which created gamedat, loaded `exult_bg.flx` and reached Trinsic about seven minutes after the program was loaded, intro and menu included (`exult.elf` built with `TRAP_ROM=1`, 4,075,597 bytes of text, SHA-256 `7fad62e1a88c36ed104940d67f1c745d7920943d6e7aa20753a958d81d9d25f8`); the board is left running it. The power-cycle relay script was found to be the user's `reboot_in 2_wire.py`, which brought the board back from 1-wire mode once. EXULT-002 was revised in place and DDR3-006 added to `.ai/core-reference.md`. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing, 126 unique record IDs and every record in the fast index, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 3 of 100 entries.
+
+#### Next Steps:
+
+Measure before optimising: run Exult with the runtime's sampling profiler (`PROFILE_HZ=1000`) through the start of a new game and in play, and split the time between card reads, the A25's software scaling and copy to the DDR3, and the game itself; then bring over TinyVCMI's card cache (TOOL-080) or its equivalent for the game's data, and design the fabric's 8-bit indexed frame buffer with a palette and integer scaler, followed by audio (GAP-006). Still owed from this cycle's plan, best done in the same session as the profiling: several bring-ups power-cycled with `reboot_in 2_wire.py` running both `sdl_test` builds, `resize_test` and Exult with the stopped hand-over, and a `TANG_RACE=1` control showing the failure return. The fabric fix for DDR3-006, `0x50` stopping the test and switching only once its reads have drained, with a simulation regression, waits by the user's decision for the next FPGA rebuild, and the user decides whether to carry it back to TinyVCMI. Smaller items wait: saves live only in `/ram`, the card layout and wire names are still TinyVCMI's, and the `HEAPCHECK` walker is a diagnostic only.
+
+#### Files Modified:
+
+- firmware/apps/exult/main.cpp
+- tools/ddr3_write_probe.py
+- tools/tang_up.sh
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---
