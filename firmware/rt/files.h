@@ -57,6 +57,12 @@ int tv_ram_mkdir(const char *name);
 int tv_ram_rmdir(const char *name);
 int tv_ram_unlink(const char *name);
 int tv_ram_rename(const char *from, const char *to);
+/* Keep the directory name, under /ram, on the card too, at card_dir (a path
+   whose second component is "saves", TinyTang's FILE WRITE): read in the
+   files the card holds there, then write each file of name's to the card when
+   it is closed after writing, and delete one there when it is deleted or
+   renamed away.  The number of files read in, or -1. */
+int tv_ram_persist(const char *name, const char *card_dir);
 DIR *tv_ram_opendir(const char *name);
 struct dirent *tv_ram_readdir(DIR *dir);
 int tv_ram_closedir(DIR *dir);

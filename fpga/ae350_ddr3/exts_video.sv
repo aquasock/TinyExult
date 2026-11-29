@@ -6,7 +6,9 @@
 //         value, shows black and fetches nothing.  Bit 1 selects the 8-bit
 //         indexed mode from the next vertical blank: a 320x180 frame of
 //         palette indexes, pixel (x, y) the byte at BASE + 320 y + x, shown
-//         four times larger in each direction (video_ddr3.v).
+//         four times larger in each direction (video_ddr3.v).  Bit 2, with
+//         bit 1, makes that frame 640x360, pixel (x, y) at BASE + 640 y + x,
+//         shown twice larger.
 //   0x04  STATUS, read: bit 0 the raster is in vertical blank, bit 1 a BASE
 //         written is still waiting for the next vertical blank, bit 2 a PAL
 //         written is still crossing to the pixel clock.
@@ -32,7 +34,7 @@
 // when that toggle arrives, the pixel side changing it only at the start of
 // a visible line, never in the blank.
 module exts_video #(
-    parameter [31:0] ID_VALUE = 32'h54565632          // "TVV2": with the 8-bit mode and PAL
+    parameter [31:0] ID_VALUE = 32'h54565633          // "TVV3": the 8-bit mode at 4x or 2x, and PAL
 ) (
     input  wire        clk,
     input  wire        resetn,
@@ -48,6 +50,7 @@ module exts_video #(
 
     output reg         enable = 1'b0,
     output reg         mode8 = 1'b0,
+    output reg         scale2 = 1'b0,
     output reg  [31:0] pal_data = 32'd0,
     output reg         pal_tog = 1'b0,
     input  wire        pal_ack,         // pix_clk
@@ -107,8 +110,9 @@ module exts_video #(
                     if (write) begin
                         enable <= hwdata[0];
                         mode8 <= hwdata[1];
+                        scale2 <= hwdata[2];
                     end
-                    hrdata <= {30'd0, mode8, enable};
+                    hrdata <= {29'd0, scale2, mode8, enable};
                 end
                 R_STATUS: hrdata <= {29'd0, pal_tog != pack_s[1], base_tog != ack_s[1], blank_s[1]};
                 R_FRAMES: hrdata <= frames;
@@ -161,6 +165,7 @@ module exts_video #(
             hresp <= 1'b0;
             enable <= 1'b0;
             mode8 <= 1'b0;
+            scale2 <= 1'b0;
             frames <= 32'd0;
         end
     end

@@ -203,3 +203,54 @@ Saves live only in `/ram` and are lost when Exult exits or the board reloads, wh
 - User Test: PASS
 
 ---
+
+## 6 COMMIT Unreleased 2026-11-29T16:06:55-07:00
+
+#### Coming From:
+
+Unreleased 471b039
+
+#### Purpose:
+
+Find and stop the one-pixel colour faults on HDMI, show Exult at 640x360 so its dialogs fit, and keep its saves on the card, in one FPGA rebuild.
+
+#### Outcome:
+
+Exult now runs at 640x360 with every dialog whole and keeps its saves across a power cycle, and the operator found the picture, the frame rate and a save loaded after a power cycle all right; the colour faults were a hold race on the pixel clock that only some seeds show. The thin green line in `vid8_test`'s green and grey ramps and the streaks in Exult's intro grass were on `build/ae350/x2` seed 8, the card image of entry 4, on every one of four loads, and on none of seeds 7, 1 and 4 in alternating loads, by the operator's eye and by the new `tools/vid8_check.py`, which captures raw YUYV frames of `vid8_test` from `/dev/video0` and counts one-pixel faults per ramp, naming the lane, apart from four-pixel blocks, which a DDR3 fault would make. The serializer crossings measured by the new nextpnr hook `tools/hdmi_lane_delay.py`, on the four seeds re-run to bit-identical bitstreams, did not separate them; nextpnr's hold report did: the general-routed `pix_clk` reached seed 8's line-buffer RAM 0.77 ns after the flip-flop feeding its `DIA6`, the green channel's top bit, a -0.32 ns hold violation at the bit that flips where the faults showed (VIDEO-005). Every seed of every sweep has `pix_clk` hold violations, TinyVCMI's v0.2.0 image's on green and blue bits but none on red, so its open red speckle is not explained by this. Probes with `hdmi_pll` at `PLL_R[1]` and `PLL_R[2]` left `pix_clk` on general routing (TOOL-075), so `tools/ae350_ddr3_sweep.sh` now prints each seed's hold count and those into the video's block RAMs apart, and a chosen seed is accepted only after `vid8_check` passes. Seed 7 replaced seed 8 on the card meanwhile, and the operator found the grass clean. The video unit gained a 2x scale of the 8-bit mode, CTRL bit 2, 640x360 fetched 20 words a line with each byte one pixel pair, ID `TVV3` (VIDEO-004); the video bench checks nine frames with two at 2x and a new `MUT_ROW2` mutant fails, `tools/sim_ae350_ddr3.sh` and `tools/sim_ddr3_ctrl.sh` pass with every mutant failing, `vid8_test` builds at either scale (`VID8_SCALE`) and `vid8_check` takes the scale. Of the twelve seeds of `build/ae350/x3`, all passing the I/O and clock checks, only seed 11 closed `pclk` (101.27 MHz), with one video-RAM hold violation, on the same `DIA6` pin at -0.09 ns; `vid8_check` found no fault in 99 frames at each scale and the operator saw the bars clean, so seed 11 (`ctrl.bin` SHA-256 `f8b9958bb29d4b1c7ba75c6427bf6fed3a93857f1f112ec661f35cf4364d9850`) is the card's `tinyexult.bin`, with x2 seeds 7, 8, 1 and 4 kept beside it under their names. Exult's game area is now 640x360, which `firmware/apps/exult/video8.cpp` shows at 2x on `TVV3` and still at 4x on a `TVV2` image for 320x180. Saves go to the card through TinyTang's new `FILE WRITE` and `UNLINK` (its entry 86, `251cbb9`, PROT-012): the runtime's `tv_card_write()` sends 4 KiB chunks with their CRC-32s and resends a damaged one, and `tv_ram_persist()` reads a directory's files in from the card and writes each back when closed after writing, which `firmware/apps/exult/main.cpp` applies to `/ram/exult/blackgate` at `exult/saves/blackgate` (PROT-008). The new `firmware/apps/save_test` wrote 100 KiB in 1.67 s, read it back equal and deleted it, and Exult saved a 189,517-byte game, read it back in after a relay power cycle, and the operator loaded it from the load dialog; Journey Onward, which resumes gamedat rather than a save, is refused after a reload. EXULT-003, VIDEO-004 and TOOL-075 were revised and VIDEO-005 and PROT-008 added. The board is in 2-wire mode at TinyTang's shell under `daf62b5-dirty.affbf59`. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing, 132 unique record IDs and every record in the fast index, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 6 of 100 entries.
+
+#### Next Steps:
+
+Make Journey Onward resume after a power cycle by rebuilding Exult's gamedat from its newest save when the program starts, as the operator chose. Then audio (GAP-006). For the next FPGA rebuild: take the video's block-RAM write data and addresses from falling-edge registers so the pixel clock's skew cannot race them (VIDEO-005), and widen the sweep, since `pclk` closed on one seed in twelve. Still open: start-up's 45 s of card reads, the `TANG_RACE=1` control on a current image, double-buffering the 8-bit page, the operator's once-seen edge shimmer, and the user's decisions on carrying the tick, hand-over and hold findings back to TinyVCMI.
+
+#### Files Modified:
+
+- firmware/apps/exult/main.cpp
+- firmware/apps/exult/video8.cpp
+- firmware/apps/save_test/Makefile
+- firmware/apps/save_test/main.c
+- firmware/apps/vid8_test/Makefile
+- firmware/apps/vid8_test/main.c
+- firmware/exult/tinyexult_video.h
+- firmware/include/tinyvcmi.h
+- firmware/rt/card.c
+- firmware/rt/files.h
+- firmware/rt/include/tv_card.h
+- firmware/rt/ramfs.c
+- fpga/ae350_ddr3/ae350_sys.sv
+- fpga/ae350_ddr3/exts_video.sv
+- fpga/ae350_ddr3/tb_video.v
+- fpga/ae350_ddr3/top.v
+- fpga/ae350_ddr3/video_ddr3.v
+- tools/ae350_ddr3_sweep.sh
+- tools/ddr3_write.py
+- tools/hdmi_lane_delay.py
+- tools/sim_ae350_ddr3.sh
+- tools/vid8_check.py
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

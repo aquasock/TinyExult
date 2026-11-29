@@ -24,6 +24,10 @@
 # $out/s<N>/sta.json, so tools/ddr3_sta.py can list every failing endpoint
 # rather than nextpnr's worst path per clock pair.  $TINYVCMI_SWEEP_EXTRA is
 # appended to nextpnr's arguments for every seed, for other diagnostics.
+# Each seed's line also counts nextpnr's hold violations, and those into the
+# video's block RAMs apart: a seed with any of the latter showed a one-pixel
+# HDMI fault on the board (VIDEO-005), so it is not chosen, and a chosen seed
+# is accepted only after tools/vid8_check.py passes on the board.
 # Nothing here touches the board.  Run tools/sim_ae350_ddr3.sh and
 # tools/sim_ddr3_ctrl.sh first.
 set -uo pipefail
@@ -77,9 +81,16 @@ for s in "$@"; do
         clocks=$(grep -hE "Max frequency for clock" "$log" |
                  awk -F"'" '{last[$2] = $0} END {for (k in last) print last[k]}' | sort |
                  sed 's/.*clock *//' | tr -s ' ' | tr '\n' ' ')
+        # nextpnr's hold violations, which a passing Fmax does not show: on
+        # the pixel clock, which runs on general routing (TOOL-075), a race
+        # into the video's block RAMs (vpix.*_mem) put a one-pixel fault
+        # on HDMI (VIDEO-005), so those are counted apart
+        holds=$(grep -m1 -oE '[0-9]+ Hold/min time violations' "$log" | cut -d' ' -f1)
+        rams=$(awk '/Hold\/min time violation for clock .posedge pix_clk/{p=1} /Hold\/min time violation for clock/ && !/pix_clk/{p=0} p && /hold -?[0-9.]+ -?[0-9.]+ Source vpix\.[a-z]+_mem/' "$log" | wc -l)
+        holdtxt=" holds ${holds:-0} (video RAM ${rams})"
         if check=$(python3 "$root/tools/ae350_clock_check.py" ${TINYVCMI_PIX_TRIAL:+--trial-pixel-bridges} \
                    "$out/s$s/ctrl-routed.json" 2>&1); then
-            echo "seed $s: $clocks$(grep -o 'pix_clk bridges:.*' <<<"$check")$(grep -q UNMEASURED <<<"$check" && echo ' UNMEASURED')"
+            echo "seed $s: $clocks$holdtxt$(grep -o 'pix_clk bridges:.*' <<<"$check")$(grep -q UNMEASURED <<<"$check" && echo ' UNMEASURED')"
         else
             echo "seed $s: FAIL clocks: $(grep FAIL <<<"$check" | tr '\n' ' ')$clocks"
         fi

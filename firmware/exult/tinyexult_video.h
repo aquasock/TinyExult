@@ -9,8 +9,9 @@
 // Copies the rectangle (x, y, w, h) of Exult's 8-bit buffer, bw by bh pixels
 // at bits with line_width bytes a line, into the frame buffer page the video
 // shows in its 8-bit mode, and shows it.  Returns false, doing nothing, when
-// the image has no 8-bit mode (its video ID is not TVV2) or the buffer is not
-// 320x180, so that Exult scales and presents through SDL as before.
+// the image cannot show the buffer: 320x180 needs the 8-bit mode at 4x (video
+// ID TVV2 or TVV3) and 640x360 at 2x (TVV3); anything else returns false, so
+// that Exult scales and presents through SDL as before.
 bool tinyexult_show8(const unsigned char *bits, int line_width, int bw, int bh,
                      int x, int y, int w, int h);
 

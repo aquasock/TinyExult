@@ -28,12 +28,16 @@
 #include "tv_profile.h"
 
 int tinyexult_main(int argc, char *argv[]);
+// firmware/rt/ramfs.c: a /ram directory kept on the card as well
+extern "C" int tv_ram_persist(const char *name, const char *card_dir);
 
 static constexpr size_t exult_stack = 16u << 20;
 static int exit_code = -1;
 
-// The game area is 320x180, which the video path scales by 4 to exactly
-// 1280x720.  Sound is off: SDL is built without audio.  Serpent Isle is
+// The game area is 640x360, which the video's 8-bit mode scales by 2 to
+// exactly 1280x720 (and SDL does, on an image without it): 320x180 at 4x cut
+// the 320x200 dialogs, the save and load one among them, by 10 lines at the
+// top and the bottom (core-log entry 6).  Sound is off: SDL is built without audio.  Serpent Isle is
 // configured only with EXULT_SI=1 (Makefile): listed, Exult read its 19.5 MB
 // of exult_si.flx and shapes.vga at every start, about 55 s of the card's
 // time, even to play The Black Gate (core-log entry 4).
@@ -65,8 +69,8 @@ static const char config_text[] =
 	" </audio>\n"
 	" <video>\n"
 	"  <display><width>1280</width><height>720</height></display>\n"
-	"  <game><width>320</width><height>180</height></game>\n"
-	"  <scale>4</scale>\n"
+	"  <game><width>640</width><height>360</height></game>\n"
+	"  <scale>2</scale>\n"
 	"  <scale_method>point</scale_method>\n"
 	"  <fill_mode>fit</fill_mode>\n"
 	"  <fill_scaler>point</fill_scaler>\n"
@@ -85,6 +89,15 @@ static bool write_config()
 	for (const char *d : dirs)
 		if (mkdir(d, 0755) != 0 && errno != EEXIST)
 			return false;
+	// The saves themselves, not gamedat below them, are kept on the card at
+	// /root/media/vcmi/exult/saves/<game>, read in now and written back as
+	// Exult writes each (core-log entry 6).
+	int kept = tv_ram_persist("/ram/exult/blackgate", "exult/saves/blackgate");
+	std::printf("TinyExult: %d Black Gate save(s) read in from the card\n", kept);
+#if TV_EXULT_SI
+	kept = tv_ram_persist("/ram/exult/serpentisle", "exult/saves/serpentisle");
+	std::printf("TinyExult: %d Serpent Isle save(s) read in from the card\n", kept);
+#endif
 	std::FILE *f = std::fopen("/ram/exult.cfg", "w");
 	if (!f)
 		return false;

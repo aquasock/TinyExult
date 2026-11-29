@@ -147,7 +147,7 @@ module top (
     wire v_valid, v_ready, v_rvalid;            // the video fetcher into ddr3_arb
     wire [24:0] v_addr;
     wire vid_enable, vid_base_tog, vid_base_ack, vid_vbl_tog, vid_in_vbl;
-    wire vid_mode8, vid_pal_tog, vid_pal_ack;
+    wire vid_mode8, vid_scale2, vid_pal_tog, vid_pal_ack;
     wire [31:0] vid_pal_data;
     wire [7:0] req_len;
     wire [24:0] vid_base;
@@ -1228,7 +1228,8 @@ module top (
         .q_rgray(q_rgray), .r_tog(r_tog), .r_way(r_way), .r_slot(r_slot),
         .vid_enable(vid_enable), .vid_base(vid_base), .vid_base_tog(vid_base_tog),
         .vid_base_ack(vid_base_ack), .vid_vbl_tog(vid_vbl_tog), .vid_in_vbl(vid_in_vbl),
-        .vid_late(vid_late), .vid_mode8(vid_mode8), .vid_pal_data(vid_pal_data),
+        .vid_late(vid_late), .vid_mode8(vid_mode8), .vid_scale2(vid_scale2),
+        .vid_pal_data(vid_pal_data),
         .vid_pal_tog(vid_pal_tog), .vid_pal_ack(vid_pal_ack),
         .perf_snap(perf_snap), .perf_snap_tog(perf_snap_tog));
     ahb_ddr3_pclk #(.AW(25)) xport (
@@ -1263,7 +1264,8 @@ module top (
         .pix_clk(pix_clk), .pix_rst(pix_rst),
         .enable(vid_enable), .base_line(vid_base), .base_tog(vid_base_tog),
         .base_ack(vid_base_ack), .vbl_tog(vid_vbl_tog), .in_vbl(vid_in_vbl), .late(vid_late),
-        .mode8(vid_mode8), .pal_data(vid_pal_data), .pal_tog(vid_pal_tog), .pal_ack(vid_pal_ack),
+        .mode8(vid_mode8), .scale2(vid_scale2), .pal_data(vid_pal_data),
+        .pal_tog(vid_pal_tog), .pal_ack(vid_pal_ack),
         .req_tog(req_tog), .req_addr(req_addr), .req_len(req_len),
         .f_mem(f_mem), .f_wg(f_wg), .f_rg(f_rg),
         .rgb(vid_rgb), .de(vid_de), .hs(vid_hs), .vs(vid_vs));

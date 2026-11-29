@@ -44,8 +44,8 @@ struct tv_card_stats {
 	uint64_t cycles;	/* spent waiting on the service */
 	/* by operation, TV_CARD_OP_STAT, _READ, _LIST and _INPUT: requests
 	   made, reply bytes and cycles from first try to reply */
-	uint32_t op_count[4], op_bytes[4];
-	uint64_t op_cycles[4];
+	uint32_t op_count[6], op_bytes[6];
+	uint64_t op_cycles[6];
 	uint32_t stat_hits;	/* STATs answered from the kept answers */
 	uint32_t cache_blocks;	/* blocks the cache holds */
 	/* INPUT replies: TinyTang's count of its desk's polls that saw the
@@ -63,6 +63,19 @@ void tv_card_report_files(void (*end_line)(void));
 #define TV_CARD_OP_READ 1
 #define TV_CARD_OP_LIST 2
 #define TV_CARD_OP_INPUT 3
+#define TV_CARD_OP_WRITE 4
+#define TV_CARD_OP_UNLINK 5
+
+/* Write a whole file to the card, under a path whose second component is
+   "saves" (TinyTang's FILE WRITE; any other path is refused), replacing the
+   file there only once all of it has been read back and verified; 0, or a
+   negative errno.  Sent in chunks of TV_CARD_WRITE_CHUNK, each resent while
+   it arrives damaged.  The card layer's own cache is not told: a program
+   reads what it wrote from where it wrote it, not back through /card. */
+#define TV_CARD_WRITE_CHUNK 4096u
+int tv_card_write(const char *path, const void *data, uint32_t length);
+/* Delete such a file; 0, -ENOENT, or a negative errno. */
+int tv_card_unlink(const char *path);
 
 /* The keyboard and mouse, from TinyTang's desk (its INPUT request,
    tang_osd_desk.h): movement and wheel since the last call, the buttons

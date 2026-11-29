@@ -209,13 +209,18 @@ static uint32_t le32(const uint8_t *p)
  * reply into reply_buf; the reply's status, or -EIO if none came.  READ and
  * LIST replies carry count bytes after the header; a STAT reply is the
  * header alone, its count the entry's kind. */
+/* A WRITE's chunk, sent after its line on every try (tv_card_write). */
+static const uint8_t *req_payload;
+static uint32_t req_payload_len;
+
 static int request(const char *op, const uint32_t *nums, int n,
 		   const char *path, uint32_t room, uint32_t *size,
 		   uint32_t *count)
 {
 	const int has_body = strcmp(op, "STAT") != 0;
 	const int kind = op[0] == 'S' ? TV_CARD_OP_STAT : op[0] == 'R' ? TV_CARD_OP_READ :
-			 op[0] == 'I' ? TV_CARD_OP_INPUT : TV_CARD_OP_LIST;
+			 op[0] == 'I' ? TV_CARD_OP_INPUT : op[0] == 'W' ? TV_CARD_OP_WRITE :
+			 op[0] == 'U' ? TV_CARD_OP_UNLINK : TV_CARD_OP_LIST;
 
 	uint64_t t0 = tv_cycles64();
 
@@ -246,6 +251,10 @@ static int request(const char *op, const uint32_t *nums, int n,
 		tv_put_char(' ');
 		tv_put_str(path);
 		tv_put_str("\r\n");
+		/* the chunk's bytes straight after the line, raw: TinyTang takes
+		   exactly the length the line gave before it reads another */
+		for (uint32_t i = 0; i < req_payload_len; i++)
+			tv_put_char((char)req_payload[i]);
 		stats.requests++;
 		int got = receive(reply_buf, room);
 		if (got < (int)REPLY_HEADER || le32(reply_buf) != TVF1)
@@ -313,6 +322,65 @@ int tv_card_list(const char *path, uint32_t index, void *buf, uint32_t room,
 	memcpy(buf, reply_buf + REPLY_HEADER, count);
 	*total = size;
 	return (int)count;
+}
+
+/* CRC-32 as zlib and TinyTang's ae350_crc32() compute it. */
+static uint32_t crc32_of(uint32_t crc, const uint8_t *p, uint32_t n)
+{
+	crc = ~crc;
+	while (n--) {
+		crc ^= *p++;
+		for (int k = 0; k < 8; k++)
+			crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+	}
+	return ~crc;
+}
+
+/* A chunk answered with an error is sent again, up to this many times; one
+   answered out of order (TinyTang lost the file's earlier chunks) starts the
+   file again, once. */
+#define WRITE_TRIES 4
+
+int tv_card_write(const char *path, const void *data, uint32_t length)
+{
+	const uint8_t *bytes = data;
+	const uint32_t total_crc = crc32_of(0, bytes, length);
+	int restarted = 0;
+
+	if (length == 0)
+		return -EINVAL;
+	for (uint32_t offset = 0; offset < length;) {
+		const uint32_t n = length - offset < TV_CARD_WRITE_CHUNK ?
+				   length - offset : TV_CARD_WRITE_CHUNK;
+		uint32_t nums[5] = { offset, n, crc32_of(0, bytes + offset, n), length,
+				     total_crc };
+		uint32_t size = 0, count = 0;
+		int rc = -EIO;
+		for (int t = 0; t < WRITE_TRIES && rc != 0; t++) {
+			req_payload = bytes + offset;
+			req_payload_len = n;
+			rc = request("WRITE", nums, 5, path, REPLY_HEADER, &size, &count);
+			req_payload = NULL;
+			req_payload_len = 0;
+			if (rc == -EINVAL && offset != 0 && !restarted)
+				break;
+		}
+		if (rc == -EINVAL && offset != 0 && !restarted) {
+			restarted = 1;
+			offset = 0;
+			continue;
+		}
+		if (rc != 0)
+			return rc < 0 ? rc : -EIO;
+		offset += n;
+	}
+	return 0;
+}
+
+int tv_card_unlink(const char *path)
+{
+	uint32_t size = 0, count = 0;
+	return request("UNLINK", NULL, 0, path, REPLY_HEADER, &size, &count);
 }
 
 /* The reply is 16 bytes: dx, dy and wheel as little-endian 16-bit, the

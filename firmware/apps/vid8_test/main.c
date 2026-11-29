@@ -4,6 +4,10 @@
  * on HDMI: a 320x180 frame of palette indexes at TV_VIDEO_BASE + 8 MiB,
  * scaled four times to 1280x720.
  *
+ * Built with VID8_SCALE=2 it shows the same screen as 640x360 at 2x (TVV3),
+ * each feature twice as many pixels wide, so the picture on HDMI and what
+ * tools/vid8_check.py measures are the same either way.
+ *
  * It checks the ID, times writing a whole 8-bit frame and loading the whole
  * palette, then draws a test screen: eight colour bars over the top half,
  * through palette entries 0 to 7, red, green, blue and grey ramps of 60
@@ -18,8 +22,18 @@
 
 #include "tinyvcmi.h"
 
+#ifndef VID8_SCALE
+#define VID8_SCALE 4
+#endif
+#if VID8_SCALE == 2
+#define W      TV_VID8X2_WIDTH
+#define H      TV_VID8X2_HEIGHT
+#define CTRL_SCALE TV_VID_CTRL_SCALE2
+#else
 #define W      TV_VID8_WIDTH
 #define H      TV_VID8_HEIGHT
+#define CTRL_SCALE 0u
+#endif
 #define RUN_S  20u
 
 static uint8_t *const fb = (uint8_t *)(TV_VIDEO_BASE + 0x800000u);
@@ -41,9 +55,9 @@ int main(void)
 	uint32_t frames0, late0, seconds = 0, rot = 0;
 
 	printf("TinyExult VID8 test\n");
-	if (TV_VID_ID != TV_VID_ID_VALUE) {
-		printf("BAD VIDEO ID %08lx: this image has no 8-bit mode\n",
-		       (unsigned long)TV_VID_ID);
+	if (TV_VID_ID != TV_VID_ID_VALUE && !(VID8_SCALE == 4 && TV_VID_ID == TV_VID_ID_TVV2)) {
+		printf("BAD VIDEO ID %08lx: this image has no 8-bit mode at %dx\n",
+		       (unsigned long)TV_VID_ID, VID8_SCALE);
 		return 1;
 	}
 	TV_VID_CTRL = 0;
@@ -85,12 +99,12 @@ int main(void)
 	       (unsigned long)(t / (TV_CORE_HZ / 1000000u)));
 
 	TV_VID_BASE = (uint32_t)(uintptr_t)fb;
-	TV_VID_CTRL = TV_VID_CTRL_ON | TV_VID_CTRL_MODE8;
+	TV_VID_CTRL = TV_VID_CTRL_ON | TV_VID_CTRL_MODE8 | CTRL_SCALE;
 	while (TV_VID_STATUS & TV_VID_STATUS_PENDING)
 		;
 	frames0 = TV_VID_FRAMES;
 	late0 = TV_VID_LATE;
-	printf("TinyExult VID8 on: 320x180 x4, page at %08lx, CTRL %lu\n",
+	printf("TinyExult VID8 on: %ux%u x%d, page at %08lx, CTRL %lu\n", W, H, VID8_SCALE,
 	       (unsigned long)(uintptr_t)fb, (unsigned long)TV_VID_CTRL);
 
 	uint64_t second = tv_cycles64() + TV_CORE_HZ;

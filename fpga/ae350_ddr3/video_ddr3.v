@@ -35,13 +35,16 @@
 // into a 256-entry palette of 0xRRGGBB, scaled four times in each direction:
 // visible line y asks for source line y / 4, 10 words, and each byte is
 // written into the line buffer as two pixel pairs of its palette colour.
+// With scale2 as well (taken with mode8), the frame is 640x360 bytes, line
+// y at BASE + 640 y, scaled twice: visible line y asks for source line y / 2,
+// 20 words, and each byte is one pixel pair.
 // The palette is block RAM on the pixel clock, written through pal_tog and
 // pal_data ({index, 0xRRGGBB}) as BASE is, and read two clocks behind the
 // line-buffer writer, which every write in either mode now follows.
 //
-// Simulation-only: MUT_PAIR writes each pixel pair swapped, and MUT_ROW8
-// asks for source line y / 8 in the 8-bit mode; the video bench (tb_video.v)
-// must fail both.
+// Simulation-only: MUT_PAIR writes each pixel pair swapped, MUT_ROW8 asks
+// for source line y / 8 in the 8-bit mode, and MUT_ROW2 for line y / 4 in its
+// 2x scale; the video bench (tb_video.v) must fail all three.
 
 // ---- PCLK: the fetcher and the FIFO's write side ----------------------------
 module vid_fetch (
@@ -129,6 +132,7 @@ module vid_pix #(
     output reg            in_vbl = 1'b0,
     output reg  [15:0]    late = 16'd0,
     input  wire           mode8,            // bus_clk: the 8-bit indexed mode
+    input  wire           scale2,           // bus_clk: with mode8, 640x360 at 2x
     input  wire [31:0]    pal_data,         // bus_clk: {index, 0xRRGGBB}, still from pal_tog's move
     input  wire           pal_tog,
     output reg            pal_ack = 1'b0,
@@ -157,6 +161,8 @@ module vid_pix #(
     reg [1:0]  en_s = 2'b00;
     reg [1:0]  m8_s = 2'b00;
     reg        m8_cur = 1'b0;               // this frame's mode
+    reg [1:0]  m2_s = 2'b00;
+    reg        m2_cur = 1'b0;               // and its 8-bit scale: 2x, not 4x
     reg [2:0]  bt_s = 3'd0;
     reg [2:0]  pt_s = 3'd0;
     reg [24:0] base_pend = 25'h1f80000, base_cur = 25'h1f80000;   // BASE's reset value
@@ -180,6 +186,7 @@ module vid_pix #(
     reg        wv = 1'b0;                   // wd holds pairs not yet written
     reg [7:0]  words_in = 8'd0;             // of this request
     reg        f_m8 = 1'b0;                 // this request is a line of the 8-bit mode
+    reg        f_m2 = 1'b0;                 // at 2x, a byte to a pair
     reg [7:0]  f_len = 8'd0;                // and its words
     // the writer's two stages behind wv: the pair, or the byte and then its
     // palette colour, with where it goes
@@ -199,7 +206,8 @@ module vid_pix #(
     reg [23:0] even_mem [0:2047];
     reg [23:0] odd_mem  [0:2047];
     reg [23:0] even_q = 24'd0, odd_q = 24'd0;
-    wire       pair_last = f_m8 ? (wsub == 6'd63) : (wsub[1:0] == 2'd3);
+    wire       pair_last = f_m2 ? (wsub[4:0] == 5'd31) :
+                           f_m8 ? (wsub == 6'd63) : (wsub[1:0] == 2'd3);
     wire       pop = filling && f_any && (!wv || pair_last);
 
     // the visible line's next visible and its buffer
@@ -210,6 +218,11 @@ module vid_pix #(
 `else
     wire [7:0] sy = ny[9:2];                    // the 8-bit mode's source line
 `endif
+`ifdef MUT_ROW2
+    wire [8:0] sy2 = {1'b0, ny[9:2]};           // the mutant: source line y / 4
+`else
+    wire [8:0] sy2 = ny[9:1];                   // the 2x scale's source line
+`endif
 
     // display pipeline: stage 1 has the buffers' outputs, stage 2 the pixel
     reg        de1 = 1'b0, hs1 = 1'b0, vs1 = 1'b0, odd1 = 1'b0, on1 = 1'b0;
@@ -217,6 +230,7 @@ module vid_pix #(
     always @(posedge pix_clk) begin
         en_s <= {en_s[0], enable};
         m8_s <= {m8_s[0], mode8};
+        m2_s <= {m2_s[0], scale2};
         bt_s <= {bt_s[1:0], base_tog};
         pt_s <= {pt_s[1:0], pal_tog};
         // a palette entry: pal_data has been still since pal_tog moved
@@ -241,6 +255,7 @@ module vid_pix #(
             vbl_tog <= ~vbl_tog;
             in_vbl <= 1'b1;
             m8_cur <= m8_s[1];
+            m2_cur <= m2_s[1];
             if (pend || (bt_s[2] ^ bt_s[1])) begin
                 base_cur <= (bt_s[2] ^ bt_s[1]) ? base_line : base_pend;
                 pend <= 1'b0;
@@ -254,7 +269,10 @@ module vid_pix #(
 
         // a fill is asked for at the start of a line, once the last is in
         if (line_start && want && en_s[1] && !filling) begin
-            if (m8_cur) begin
+            if (m8_cur && m2_cur) begin
+                req_addr <= base_cur + {sy2, 4'd0} + {sy2, 2'd0};  // + 20 sy2
+                req_len <= 8'd20;
+            end else if (m8_cur) begin
                 req_addr <= base_cur + {sy, 3'd0} + {sy, 1'b0};  // + 10 sy
                 req_len <= 8'd10;
             end else begin
@@ -262,7 +280,8 @@ module vid_pix #(
                 req_len <= WORDS8;
             end
             f_m8 <= m8_cur;
-            f_len <= m8_cur ? 8'd10 : WORDS8;
+            f_m2 <= m8_cur && m2_cur;
+            f_len <= !m8_cur ? WORDS8 : m2_cur ? 8'd20 : 8'd10;
             req_tog <= ~req_tog;
             filling <= 1'b1;
             wbuf <= ny[0];
@@ -279,7 +298,7 @@ module vid_pix #(
         s1_buf <= wbuf;
         s1_ptr <= wptr;
         s1_m8 <= f_m8;
-        s1_idx <= wd[8*wsub[5:1] +: 8];
+        s1_idx <= f_m2 ? wd[8*wsub[4:0] +: 8] : wd[8*wsub[5:1] +: 8];
 `ifdef MUT_PAIR
         s1_e <= wd[64*wsub[1:0] + 32 +: 24];    // the pair swapped
         s1_o <= wd[64*wsub[1:0] +: 24];
@@ -346,6 +365,7 @@ module vid_pix #(
             s1_v <= 1'b0;
             s2_v <= 1'b0;
             m8_cur <= 1'b0;
+            m2_cur <= 1'b0;
         end
     end
 

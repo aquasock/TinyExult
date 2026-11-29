@@ -8,6 +8,13 @@
  * absolute; ".", ".." and repeated or trailing slashes are understood.
  * Single core, cooperative threads: no call here yields, so none needs a
  * lock.
+ *
+ * A directory may also be kept on the card (tv_ram_persist): its files are
+ * read in from the card when it is registered, a file written in it is
+ * written to the card when its last writer closes it, and one deleted or
+ * renamed away is deleted there.  Only the directory's own files take part,
+ * not its subdirectories', which is what a game's saves beside its working
+ * set want (TinyExult core-log entry 6).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -17,6 +24,9 @@
 #include <unistd.h>
 
 #include "files.h"
+#include "tv_card.h"
+
+#include <stdio.h>
 
 struct ram_node {
 	char *name;
@@ -32,7 +42,49 @@ struct ram_fd {
 	struct ram_node *node;
 	uint32_t pos;
 	int flags, used;
+	int dirty;		/* written through this descriptor */
 };
+
+/* Directories kept on the card, and where. */
+#define PERSIST_MAX 4
+static struct {
+	struct ram_node *dir;
+	char card[96];
+} persist[PERSIST_MAX];
+static int npersist;
+static int restoring;		/* tv_ram_persist() is filling /ram: nothing goes back */
+
+/* The card path of a file in a persisted directory, or 0. */
+static int card_path_of(const struct ram_node *n, char *out, size_t size)
+{
+	for (int i = 0; i < npersist; i++) {
+		if (n->parent == persist[i].dir && !n->dir) {
+			int k = snprintf(out, size, "%s/%s", persist[i].card, n->name);
+			return k > 0 && (size_t)k < size;
+		}
+	}
+	return 0;
+}
+
+static void persist_write(const struct ram_node *n)
+{
+	char path[160];
+	if (restoring || !card_path_of(n, path, sizeof path) || n->size == 0)
+		return;
+	int rc = tv_card_write(path, n->data, n->size);
+	if (rc != 0)
+		printf("ram: %s was not kept on the card (%d)\n", path, rc);
+}
+
+static void persist_unlink(const struct ram_node *n)
+{
+	char path[160];
+	if (restoring || !card_path_of(n, path, sizeof path))
+		return;
+	int rc = tv_card_unlink(path);
+	if (rc != 0 && rc != -ENOENT)
+		printf("ram: %s was not deleted on the card (%d)\n", path, rc);
+}
 
 static struct ram_node root = { .name = (char *)"ram", .dir = 1, .ino = 1 };
 static struct ram_fd fds[TV_RAM_FDS];
@@ -284,6 +336,7 @@ int tv_ram_write(int fd, const char *buf, int len)
 	if (reserve(n, end))
 		return -1;
 	memcpy(n->data + f->pos, buf, (size_t)len);
+	f->dirty = 1;
 	f->pos = end;
 	if (end > n->size)
 		n->size = end;
@@ -313,7 +366,10 @@ int tv_ram_close(int fd)
 	if (!f)
 		return -1;
 	struct ram_node *n = f->node;
+	const int dirty = f->dirty;
 	f->used = 0;
+	if (dirty && !n->unlinked)
+		persist_write(n);
 	if (--n->opens == 0 && n->unlinked)
 		release(n);
 	return 0;
@@ -410,6 +466,7 @@ int tv_ram_unlink(const char *name)
 		errno = EISDIR;
 		return -1;
 	}
+	persist_unlink(n);
 	detach(n);
 	if (n->opens)
 		n->unlinked = 1;
@@ -467,13 +524,76 @@ int tv_ram_rename(const char *from, const char *to)
 		else
 			release(old);
 	}
+	persist_unlink(n);	/* gone from its old name on the card */
 	detach(n);
 	free(n->name);
 	n->name = name;
 	n->parent = dir;
 	n->next = dir->child;
 	dir->child = n;
+	if (!n->opens)
+		persist_write(n);	/* and there under its new one */
 	return 0;
+}
+
+int tv_ram_persist(const char *name, const char *card_dir)
+{
+	struct ram_node *d = walk(name, NULL, NULL);
+	static uint8_t list[4096];
+	uint32_t total = 0, index = 0;
+	int kept = 0;
+
+	if (!d || !d->dir || npersist == PERSIST_MAX ||
+	    strlen(card_dir) >= sizeof persist[0].card) {
+		errno = EINVAL;
+		return -1;
+	}
+	persist[npersist].dir = d;
+	strcpy(persist[npersist].card, card_dir);
+	npersist++;
+
+	/* Read in what the card holds: LIST a page at a time, each record a
+	   kind byte, a 32-bit size, a name length and the name (card.c). */
+	restoring = 1;
+	do {
+		int got = tv_card_list(card_dir, index, list, sizeof list, &total);
+		if (got <= 0)
+			break;
+		for (int at = 0; at + 6 <= got;) {
+			const int kind = list[at];
+			const uint32_t size = (uint32_t)list[at + 1] | (uint32_t)list[at + 2] << 8 |
+					      (uint32_t)list[at + 3] << 16 | (uint32_t)list[at + 4] << 24;
+			const int nlen = list[at + 5];
+			char file[256], card[200];
+			if (at + 6 + nlen > got)
+				break;
+			snprintf(file, sizeof file, "%s/%.*s", name, nlen, (const char *)list + at + 6);
+			snprintf(card, sizeof card, "%s/%.*s", card_dir, nlen, (const char *)list + at + 6);
+			at += 6 + nlen;
+			index++;
+			if (kind != 1)
+				continue;
+			int fd = tv_ram_open(file, O_CREAT | O_WRONLY | O_TRUNC);
+			if (fd < 0)
+				continue;
+			struct ram_fd *f = fd_of(fd);
+			int ok = reserve(f->node, size) == 0;
+			for (uint32_t off = 0; ok && off < size;) {
+				int n = tv_card_read(card, off, f->node->data + off, size - off);
+				ok = n > 0;
+				off += ok ? (uint32_t)n : 0;
+			}
+			if (ok) {
+				f->node->size = size;
+				kept++;
+			} else {
+				printf("ram: %s could not be read in from the card\n", card);
+			}
+			tv_ram_close(fd);
+		}
+	} while (index < total);
+	restoring = 0;
+	return kept;
 }
 
 DIR *tv_ram_opendir(const char *name)
