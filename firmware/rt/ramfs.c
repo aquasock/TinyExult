@@ -14,7 +14,9 @@
  * written to the card when its last writer closes it, and one deleted or
  * renamed away is deleted there.  Only the directory's own files take part,
  * not its subdirectories', which is what a game's saves beside its working
- * set want (TinyExult core-log entry 6).
+ * set want (TinyExult core-log entry 6).  Each file written to the card also
+ * writes the directory's ".last", holding that file's name, so a program
+ * with no clock can tell which of its saves is the newest (entry 7).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -66,14 +68,36 @@ static int card_path_of(const struct ram_node *n, char *out, size_t size)
 	return 0;
 }
 
+#define LAST_NAME ".last"
+
+static struct ram_node *child_of(struct ram_node *dir, const char *name, size_t len);
+static struct ram_node *add_child(struct ram_node *dir, const char *name, size_t len, int dir_flag);
+static int reserve(struct ram_node *n, uint32_t size);
+
 static void persist_write(const struct ram_node *n)
 {
 	char path[160];
 	if (restoring || !card_path_of(n, path, sizeof path) || n->size == 0)
 		return;
 	int rc = tv_card_write(path, n->data, n->size);
-	if (rc != 0)
+	if (rc != 0) {
 		printf("ram: %s was not kept on the card (%d)\n", path, rc);
+		return;
+	}
+	if (strcmp(n->name, LAST_NAME) == 0)
+		return;
+	/* the directory's .last names the file just written, in /ram and on the
+	   card; written straight to the card here, so it never names itself */
+	struct ram_node *last = child_of(n->parent, LAST_NAME, strlen(LAST_NAME));
+	if (!last)
+		last = add_child(n->parent, LAST_NAME, strlen(LAST_NAME), 0);
+	const size_t len = strlen(n->name);
+	if (!last || reserve(last, (uint32_t)len))
+		return;
+	memcpy(last->data, n->name, len);
+	last->size = (uint32_t)len;
+	if (card_path_of(last, path, sizeof path) && tv_card_write(path, last->data, last->size) != 0)
+		printf("ram: %s was not kept on the card\n", path);
 }
 
 static void persist_unlink(const struct ram_node *n)

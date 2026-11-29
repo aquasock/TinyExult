@@ -254,3 +254,36 @@ Make Journey Onward resume after a power cycle by rebuilding Exult's gamedat fro
 - User Test: PASS
 
 ---
+
+## 7 COMMIT Unreleased 2026-11-29T16:25:22-07:00
+
+#### Coming From:
+
+Unreleased f8b62c8
+
+#### Purpose:
+
+Make Exult's Journey Onward resume the newest save when the AE350 has been reloaded or power-cycled, the operator's option B.
+
+#### Outcome:
+
+Journey Onward now resumes the newest save after a reload and after a power cycle, which the operator confirmed both ways. Exult's gamedat lives only in `/ram`, so after entry 6 Journey Onward was refused once the program had been reloaded, though the saves survived. Exult picks a newest save by its real-world date, and the AE350 has no clock, every save here being dated 1 January 1970, so `firmware/rt/ramfs.c` now writes a directory's `.last`, holding the name of the file just written, to `/ram` and to the card after each file it keeps there (PROT-008); Exult lists only `exult*bg.sav` and never sees it. The Exult patch's new `gamewin.cc` and `gamewin.h` hunk adds `Game_window::tinyexult_restore_newest()`, which `init_gamedat(false)`, Journey Onward's path, calls when gamedat has no IDENTITY and `<SAVEGAME>/.last` exists: it restores the named save with Exult's own `restore_gamedat()` and Journey Onward carries on as if gamedat had been there. `firmware/apps/save_test` now expects `.last` as a third file naming the file written last, and passed on the board (102,400 and 10 bytes in 1,620 ms). The operator saved in Exult, which wrote the 189,529-byte `exult00bg.sav` and a 13-byte `.last`, each read back and verified; after the exit the K06's pointer and click, reaching TinyTang's shell, walked its history and re-ran `ae350run`, which reloaded Exult with an empty `/ram`, and Journey Onward printed 'Resuming the newest save, exult00bg.sav' and resumed; after a relay power cycle it did the same. The launcher's line now counts files read in, which `.last` makes more than saves; that wording was built and not run again. The board fell to 1-wire mode once during a bring-up with no program running, which entry 3 had seen only on a hung program; a relay power cycle recovered it. PROT-008 and EXULT-003 were revised. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing, 132 unique record IDs and every record in the fast index, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 7 of 100 entries.
+
+#### Next Steps:
+
+Audio is next (GAP-006): Exult's music and effects on HDMI through TinyPhosphor's I2S and HDMI audio path and MiSTer-Phosphor's fabric Vorbis decoder, starting with a survey of Exult's audio formats and of what the FPGA image must gain. Real save dates would need a clock, which TinyTang's DS3231 could provide through a new card service request. Entry 6's open items stand: the video RAMs' falling-edge writes and a wider sweep at the next FPGA rebuild, start-up's card reads, the `TANG_RACE=1` control, double-buffering, the once-seen edge shimmer, the unexplained drop to 1-wire mode, and the TinyVCMI carry-back decisions.
+
+#### Files Modified:
+
+- firmware/apps/exult/main.cpp
+- firmware/apps/save_test/main.c
+- firmware/exult/exult-1.12.1-ae350.patch
+- firmware/rt/ramfs.c
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

@@ -93,10 +93,10 @@ static bool write_config()
 	// /root/media/vcmi/exult/saves/<game>, read in now and written back as
 	// Exult writes each (core-log entry 6).
 	int kept = tv_ram_persist("/ram/exult/blackgate", "exult/saves/blackgate");
-	std::printf("TinyExult: %d Black Gate save(s) read in from the card\n", kept);
+	std::printf("TinyExult: %d Black Gate file(s) read in from the card\n", kept);
 #if TV_EXULT_SI
 	kept = tv_ram_persist("/ram/exult/serpentisle", "exult/saves/serpentisle");
-	std::printf("TinyExult: %d Serpent Isle save(s) read in from the card\n", kept);
+	std::printf("TinyExult: %d Serpent Isle file(s) read in from the card\n", kept);
 #endif
 	std::FILE *f = std::fopen("/ram/exult.cfg", "w");
 	if (!f)

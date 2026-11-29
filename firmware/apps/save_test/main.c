@@ -7,7 +7,8 @@
  *      empty of this test's names (a leftover is deleted first);
  *   2. a 100 KiB pseudo-random file and a 10-byte one are written and closed,
  *      which writes each to the card in 4 KiB chunks, and the write is timed;
- *   3. /ram/st2 is kept at the same folder, which reads both back in, and
+ *   3. /ram/st2 is kept at the same folder, which reads both back in with
+ *      the folder's .last, which must name the small one, written last, and
  *      they are compared byte for byte;
  *   4. the small one is deleted through /ram/st, a third directory reads the
  *      folder again and must find only the large one, which is then deleted.
@@ -72,6 +73,7 @@ int main(void)
 	printf("TinyExult SAVE start: %d file(s) already on the card\n", kept);
 	unlink("/ram/st/big.sav");		/* a leftover of an earlier run, on the card too */
 	unlink("/ram/st/small.sav");
+	unlink("/ram/st/.last");
 
 	uint64_t t = tv_cycles64();
 	if (put("/ram/st/big.sav", big, BIG) || put("/ram/st/small.sav", small, sizeof small))
@@ -82,8 +84,10 @@ int main(void)
 
 	kept = tv_ram_persist("/ram/st2", CARD);
 	printf("TinyExult SAVE read back %d file(s)\n", kept);
-	if (kept != 2)
+	if (kept != 3)
 		return bad("read-back count");
+	if (get("/ram/st2/.last", back, sizeof back) != 9 || memcmp(back, "small.sav", 9))
+		return bad(".last does not name the last file written");
 	if (get("/ram/st2/big.sav", back, sizeof back) != (long)BIG || memcmp(back, big, BIG))
 		return bad("big differs");
 	if (get("/ram/st2/small.sav", back, sizeof back) != (long)sizeof small ||
@@ -94,9 +98,10 @@ int main(void)
 		return bad("unlink");
 	kept = tv_ram_persist("/ram/st3", CARD);
 	struct stat st;
-	if (kept != 1 || stat("/ram/st3/big.sav", &st) || stat("/ram/st3/small.sav", &st) == 0)
+	if (kept != 2 || stat("/ram/st3/big.sav", &st) || stat("/ram/st3/small.sav", &st) == 0)
 		return bad("after the delete");
 	unlink("/ram/st/big.sav");		/* leave the card as it was */
+	unlink("/ram/st/.last");
 	printf("TinyExult SAVE OK\n");
 	return 0;
 }

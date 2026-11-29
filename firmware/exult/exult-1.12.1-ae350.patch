@@ -12,6 +12,9 @@
 #    32 bits and presenting through SDL.
 #  - imagewin/imagewin.h: with that mode the window counts as palettized, so
 #    a palette rotation redraws nothing and rotates at the faster rate.
+#  - gamewin.cc and gamewin.h: Journey Onward with no gamedat to resume, as
+#    after the AE350 is reloaded, restores the save that <SAVEGAME>/.last
+#    names, the newest, which the runtime writes there (firmware/rt/ramfs.c).
 diff --git a/exult.cc b/exult.cc
 index 65e8e07..5efb874 100644
 --- a/exult.cc
@@ -57,6 +60,81 @@ index 96efabf..eabd511 100644
  		return 0;
  	default:    // error
  		if(!quiet)std::cerr << "Glob error " << err << std::endl;
+diff --git a/gamewin.cc b/gamewin.cc
+index 154f2ce..daf9ffc 100644
+--- a/gamewin.cc
++++ b/gamewin.cc
+@@ -1307,6 +1307,36 @@ string get_game_identity(const char* savename, const string& title);
+  *
+  */
+ 
++#ifdef TINYEXULT
++// The save named in <SAVEGAME>/.last restored into gamedat; false if there
++// is none or it is not a save of this game.
++bool Game_window::tinyexult_restore_newest() {
++	std::string name;
++	{
++		auto pIn = U7open_in("<SAVEGAME>/.last");
++		if (!pIn) {
++			return false;
++		}
++		std::getline(*pIn, name);
++	}
++	if (name.empty() || name.find('/') != std::string::npos) {
++		return false;
++	}
++	const std::string fname = "<SAVEGAME>/" + name;
++	if (!U7exists(fname.c_str())) {
++		return false;
++	}
++	cout << "Resuming the newest save, " << name << endl;
++	try {
++		restore_gamedat(fname.c_str());
++	} catch (const std::exception& e) {
++		cout << "Could not resume " << name << ": " << e.what() << endl;
++		return false;
++	}
++	return U7exists(IDENTITY);
++}
++#endif
++
+ bool Game_window::init_gamedat(bool create) {
+ 	// Create gamedat files 1st time.
+ 	if (create) {
+@@ -1335,6 +1365,17 @@ bool Game_window::init_gamedat(bool create) {
+ 		}
+ 	}
+ 	//++++Maybe just test for IDENTITY+++:
++#ifdef TINYEXULT
++	// No gamedat to resume, as after the AE350 was reloaded (gamedat lives
++	// in /ram): resume the newest save instead, which the runtime names in
++	// the savegame directory's .last (firmware/rt/ramfs.c), there being no
++	// clock to date the saves by.
++	else if (!create && !U7exists(IDENTITY) && !Game::is_editing()
++			 && U7exists("<SAVEGAME>/.last")
++			 && tinyexult_restore_newest()) {
++		return init_gamedat(false);
++	}
++#endif
+ 	else if (
+ 			(U7exists(U7NBUF_DAT) || !U7exists(NPC_DAT))
+ 			&& !Game::is_editing()) {
+diff --git a/gamewin.h b/gamewin.h
+index 5d04625..3a99928 100644
+--- a/gamewin.h
++++ b/gamewin.h
+@@ -752,7 +752,10 @@ class Game_window {
+ 	// Save "gamedat".
+ 	void save_gamedat(const char* fname, const char* savename);
+ 	void save_gamedat(int num, const char* savename);
+-	bool init_gamedat(bool create);    // Initialize gamedat directory
++	bool init_gamedat(bool create);
++#ifdef TINYEXULT
++	bool tinyexult_restore_newest();
++#endif    // Initialize gamedat directory
+ 
+ 	// Emergency save Creates a new save in the next available index
+ 	// It preserves the existing GAMEDAT
 diff --git a/imagewin/imagewin.cc b/imagewin/imagewin.cc
 index 7286899..3ecc378 100644
 --- a/imagewin/imagewin.cc
