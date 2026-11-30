@@ -410,3 +410,41 @@ Load `build/ae350/x6/s12/ctrl.bin` (SHA-256 `0cf2f698aa96deee0ab298391f96613bcfb
 - User Test: FAIL
 
 ---
+
+## 11 COMMIT Unreleased 2026-11-30T13:49:37-07:00
+
+#### Coming From:
+
+Unreleased 4c092c1
+
+#### Purpose:
+
+Load entry 10's candidate image, and when its picture failed, remove the video block RAMs' hold races in RTL, screen images by measurement rather than by seed choice, and deploy an image whose picture and sound both pass.
+
+#### Outcome:
+
+x8 seed 9 is the card's `tinyexult.bin` (`ctrl.bin` SHA-256 `b71dd583eb9402d6baeca0f9bba0aed6eab5cbdb745be94d40438ce486980806`), and the operator found Exult's picture and sound perfect on it, twice, after resuming a saved game each time. Entry 10's candidate, x6 seed 12, trained clean but corrupted three palette entries (VIDEO-007), which `tools/vid8_check.py` missed until it gained a palette test, a saved-capture mode and a check that fails the capture card's own "No Video" screen. With the user's approval `fpga/ae350_ddr3/video_ddr3.v` now launches every input of its three block RAMs from 112 instantiated `DFFN` on `pix_clk` (`vid_negff`), and the bench gained `VID_RAM_SKEW`, under which the fix passes and the old launch (`MUT_POSLAUNCH`) fails; `tools/sim_ae350_ddr3.sh` passed serially in 94m45s and, with its ten video cases now run in parallel, in 28m22s beside a sweep. Sweep x7 was the first fully timed sweep since entry 4: it showed that x4 to x6, deployed in entries 8 to 10, had run on the unpatched nextpnr, every clock improving at once and `mclk` reading 1242.24 MHz on two sweeps (TOOL-083), so both sweep scripts now refuse an unpatched nextpnr. It also showed two real faults. First, `bus_clk` failed on every seed at 51.64 to 65.66 MHz because `i2s_out.sv`, copied from TinyNES in entry 8, resets asynchronously, so its reset is now synchronous, the one change to that file, recorded in its header and `THIRD_PARTY.md` (TOOL-073, AUDIO-001). Second, the RAM races came from Yosys's read-first write delay, rising-edge registers it puts at the RAM pins after the `DFFN`, which `(* no_rw_check *)` on the three memories removes (VIDEO-007). In x8 to x10, 36 seeds, no seed had a video-RAM hold. x8 seed 8, loaded with one reported flop hold, `wptr[3]` to `wptr[4]` at -0.09 ns, showed the whole picture in 32-pixel blocks from the wrong place; a byte-identical rerun with `tools/ddr3_sta.py` as its hook put every `DFFN` to RAM route at 2.23 ns or less of the 6.73 ns half period, so the fault was the counter, not the launch (TOOL-084). No seed of the 36 both closed every clock and had zero holds, and the hold count predicted nothing on the board: seeds with 13 and 15 holds passed, while x9 seed 18, whose picture the operator found perfect, lost HDMI audio packets with `UNDER=0` (AUDIO-005). The new `tools/audio_check.py` records `audio_test`'s tone off the capture card and fails any dropout. The new `tools/board_gate.sh` runs the upload, training, `vid8_check` at both scales and `audio_check` in two minutes. Both checks were proved both ways on recordings the operator also judged. Of nine seeds screened through the gate, six passed every step and x8 seed 9, three holds, was deployed and passed it again from a fresh boot. One gate attempt failed because the operator had unplugged the board, and two more because the BL616 link misbehaved until the operator rebooted it. The user approved this interim acceptance rule, every clock closed and the gate passed, in place of zero reported holds. `/home/vash/tinyexult-gui.sh`, outside the repository, now opens any sweep seed's routed design in nextpnr's GUI with the patched chipdb. VIDEO-005, VIDEO-006, AUDIO-001 and TOOL-073 were revised, and VIDEO-007, AUDIO-005, TOOL-083 and TOOL-084 added. Five records of entries 8 to 10 (AUDIO-001 to AUDIO-004 and VIDEO-006) had been written after the records block's closing fence, outside any YAML, which those entries' audits did not catch; the fence now closes after the last record. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing, all 141 record IDs unique, inside a YAML block and in the fast index and the routing table, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 11 of 100 entries.
+
+#### Next Steps:
+
+Put the pixel clock on the global network, which would end the placement lottery that TOOL-084 describes. The fork's global router admits a PLL output only through a clock-plane wire such as `PLL_R[0]` CLKOUT0's `TRPLL0CLK0` (`himbaechel/uarch/gowin/globals.cc`), so the first step is to find in the chipdb and Apicula's database which PLL sites and outputs have one, and whether `hdmi_pll` can use one, or reach the spines through a `DQCE` or `DCS`. Before that next build, prototype reusing the last good placement for unchanged cells to shorten it, as the user asked. Until then, accept an image only when it closes every clock and passes `tools/board_gate.sh`, and then the operator's eye and ear in Exult. Exult's new-game intro, with the Guardian's speech, was not exercised on x8 seed 9 this cycle, since both of the operator's runs resumed a save. Entries 6 to 10's open items stand: start-up's card reads, the `TANG_RACE=1` control, double-buffering the 8-bit page, the absent I2S pin constraints, the up-to-168 ms audio latency, and the user's decisions on carrying these findings back to TinyVCMI and TinyNES, now including `i2s_out`'s asynchronous reset and the `no_rw_check` write delay.
+
+#### Files Modified:
+
+- THIRD_PARTY.md
+- fpga/ae350_ddr3/i2s_out.sv
+- fpga/ae350_ddr3/video_ddr3.v
+- tools/ae350_ddr3_sweep.sh
+- tools/audio_check.py
+- tools/board_gate.sh
+- tools/ddr3_ctrl_sweep.sh
+- tools/sim_ae350_ddr3.sh
+- tools/vid8_check.py
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

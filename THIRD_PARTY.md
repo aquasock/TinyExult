@@ -185,7 +185,11 @@ project's.
 - **Use:** `fpga/ae350_ddr3/i2s_out.sv`, a stereo sample FIFO the CPU fills
   through registers, which also hands each frame to the HDMI transmitter.
 - **Source:** TinyNES at commit `7013393` (`fpga/ae350_soc/i2s_out.sv`),
-  copied without change; its SHA-256 matches TinyNES's copy. TinyNES's bus
+  copied, then changed once: its reset is synchronous here, where TinyNES's
+  is asynchronous, because nextpnr times an asynchronous reset as a path
+  through the register and failed the bus clock on it (TOOL-073; the file's
+  header says so). Apart from that one sensitivity list and the header note,
+  it is TinyNES's. TinyNES's bus
   clock is 75 MHz, the same as this image's, so its `MCLK_DIV = 6` gives the
   same 75 MHz / 1536 = 48,828.125 Hz frame rate here.
 - **Licence:** GPL-3.0-only, the same author's project.

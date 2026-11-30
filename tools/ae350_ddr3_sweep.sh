@@ -25,8 +25,10 @@
 # rather than nextpnr's worst path per clock pair.  $TINYVCMI_SWEEP_EXTRA is
 # appended to nextpnr's arguments for every seed, for other diagnostics.
 # Each seed's line also counts nextpnr's hold violations, and those into the
-# video's block RAMs apart: a seed with any of the latter showed a one-pixel
-# HDMI fault on the board (VIDEO-005), so it is not chosen, and a chosen seed
+# video's block RAMs apart.  Those RAMs' inputs come from falling-edge
+# registers with half a pixel clock of hold margin (VIDEO-007), so any such
+# violation is a regression: something, such as Yosys's read-first write
+# delay, has come between those registers and the RAMs again.  A chosen seed
 # is accepted only after tools/vid8_check.py passes on the board.
 # Nothing here touches the board.  Run tools/sim_ae350_ddr3.sh and
 # tools/sim_ddr3_ctrl.sh first.
@@ -39,7 +41,11 @@ src="$root/fpga/ddr3_ctrl"; wsrc="$root/fpga/ddr3_write"; ssrc="$root/fpga/ae350
 cells="$oss_suite/share/yosys/gowin/cells_xtra_gw5a.v"
 [[ -f $(dirname "$nextpnr_himbaechel")/share/himbaechel/gowin/chipdb-GW5AST-138C.bin &&
    -f $(dirname "$nextpnr_himbaechel")/genfix/chipdb.bba ]] ||
-    echo "warning: $nextpnr_himbaechel is not a tools/nextpnr_arcs.sh build; its timing may miss paths" >&2
+    { echo "refused: $nextpnr_himbaechel is not a tools/nextpnr_arcs.sh build, whose timing" >&2
+      echo "  leaves every path through a LUT1 to LUT3 untimed (TOOL-065, TOOL-070); set" >&2
+      echo "  NEXTPNR_HIMBAECHEL=/home/vash/tools/nextpnr-tinyvcmi-arcs/nextpnr-himbaechel" >&2
+      echo "  (a warning here let three sweeps, x4 to x6, through untimed: VIDEO-006)" >&2
+      exit 1; }
 (cd "$root/tools" && python3 ddr3_write.py --check) || exit 1
 make -s -C "$root/firmware/boot" BUILD="$out/firmware" >"$out/firmware.log" 2>&1 ||
     { cat "$out/firmware.log"; exit 1; }
@@ -110,8 +116,9 @@ for s in "$@"; do
                  sed 's/.*clock *//' | tr -s ' ' | tr '\n' ' ')
         # nextpnr's hold violations, which a passing Fmax does not show: on
         # the pixel clock, which runs on general routing (TOOL-075), a race
-        # into the video's block RAMs (vpix.*_mem) put a one-pixel fault
-        # on HDMI (VIDEO-005), so those are counted apart
+        # into the video's block RAMs (vpix.*_mem) corrupted pixels and
+        # palette entries (VIDEO-005, VIDEO-007), so those are counted apart
+        # and should be none
         holds=$(grep -m1 -oE '[0-9]+ Hold/min time violations' "$log" | cut -d' ' -f1)
         rams=$(awk '/Hold\/min time violation for clock .posedge pix_clk/{p=1} /Hold\/min time violation for clock/ && !/pix_clk/{p=0} p && /hold -?[0-9.]+ -?[0-9.]+ Source vpix\.[a-z]+_mem/' "$log" | wc -l)
         holdtxt=" holds ${holds:-0} (video RAM ${rams})"

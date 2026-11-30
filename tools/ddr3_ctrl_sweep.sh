@@ -26,7 +26,11 @@ cells="$oss_suite/share/yosys/gowin/cells_xtra_gw5a.v"
 # tools/nextpnr_arcs.sh puts its chipdb in a share/ beside its copy of the binary
 [[ -f $(dirname "$nextpnr_himbaechel")/share/himbaechel/gowin/chipdb-GW5AST-138C.bin &&
    -f $(dirname "$nextpnr_himbaechel")/genfix/chipdb.bba ]] ||
-    echo "warning: $nextpnr_himbaechel is not a tools/nextpnr_arcs.sh build; its timing may miss paths" >&2
+    { echo "refused: $nextpnr_himbaechel is not a tools/nextpnr_arcs.sh build, whose timing" >&2
+      echo "  leaves every path through a LUT1 to LUT3 untimed (TOOL-065, TOOL-070); set" >&2
+      echo "  NEXTPNR_HIMBAECHEL=/home/vash/tools/nextpnr-tinyvcmi-arcs/nextpnr-himbaechel" >&2
+      echo "  (a warning here let three sweeps, x4 to x6, through untimed: VIDEO-006)" >&2
+      exit 1; }
 (cd "$root/tools" && python3 ddr3_write.py --check) || exit 1
 yosys -Q -T -q -l "$out/synth.log" -p "
     read_verilog -lib $cells

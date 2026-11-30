@@ -30,6 +30,16 @@
 //   0x010  FRAMES, read: LRCK frames sent since reset (wraps).
 //   0x014  DROPS, read: writes dropped because the FIFO was full (wraps).
 // Every transfer completes with no wait state.
+//
+// TinyExult's one change to TinyNES's file (commit 7013393): the reset is
+// synchronous, where TinyNES's was asynchronous (always @(posedge clk or
+// negedge resetn)).  nextpnr times a path from an asynchronous clear or
+// preset through the register as logic (TinyExult TOOL-073), so this unit's
+// hready, a preset register feeding the AE350's EXTS_HREADYIN, put the reset
+// generator at the head of the bus clock's critical path and every seed
+// failed bus_clk at 52 to 66 MHz against 75.  resetn is the system's reset,
+// asserted for 256 bus clocks and released synchronously, so a synchronous
+// reset takes it the same.
 module i2s_out #(
     parameter [31:0] ID_VALUE = 32'h544e4131, // "TNA1"
     parameter integer MCLK_DIV = 6,           // bus clocks per MCLK, even
@@ -121,7 +131,7 @@ module i2s_out #(
         head <= mem[rd_ptr];
     end
 
-    always @(posedge clk or negedge resetn) begin
+    always @(posedge clk) begin
         if (!resetn) begin
             div <= 4'd0;
             tick <= 8'd0;

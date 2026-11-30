@@ -42,9 +42,49 @@
 // pal_data ({index, 0xRRGGBB}) as BASE is, and read two clocks behind the
 // line-buffer writer, which every write in either mode now follows.
 //
+// Every input of the three block RAMs -- write enable, address and data, and
+// read address -- reaches them through a falling-edge register (vid_negff).
+// pix_clk is on general routing, because hdmi_pll's outputs reach no global
+// clock (TOOL-075), and it arrives at the RAMs up to about 1.5 ns after the
+// flip-flops that feed them; launched on the same rising edge, a RAM input
+// could change before the RAM had taken its old value, a hold race that put
+// one-pixel faults in the line buffers and wrong bits in whole palette
+// entries, varying by seed (VIDEO-005, VIDEO-007).  Launched on the falling
+// edge, each input holds for half a period after the rising edge the RAM
+// takes it on, and the RAM still sees on edge N + 1 what was computed on
+// edge N, so the unit's timing is unchanged clock for clock.  The memories
+// carry no_rw_check so that Yosys puts nothing between these registers and
+// the RAMs; the registers it adds otherwise were the ones that raced.
+//
 // Simulation-only: MUT_PAIR writes each pixel pair swapped, MUT_ROW8 asks
 // for source line y / 8 in the 8-bit mode, and MUT_ROW2 for line y / 4 in its
-// 2x scale; the video bench (tb_video.v) must fail all three.
+// 2x scale; the video bench (tb_video.v) must fail all three.  VID_RAM_SKEW
+// clocks the RAMs 1 ns after pix_clk, as the board's routing does, and
+// MUT_POSLAUNCH feeds them straight from the rising-edge registers, the old
+// launch, which the bench must fail under that skew.
+
+// ---- a falling-edge register for the RAMs' inputs ---------------------------
+// An instantiated DFFN under Yosys: written as always @(negedge), Yosys can
+// fold logic into it and build a rising-edge flop behind a LUT1 inverting the
+// clock on fabric routing (TOOL-051).
+module vid_negff #(parameter integer W = 1) (
+    input  wire         clk,
+    input  wire [W-1:0] d,
+    output wire [W-1:0] q
+);
+`ifdef MUT_POSLAUNCH
+    assign q = d;
+`elsif YOSYS
+    genvar i;
+    generate for (i = 0; i < W; i = i + 1) begin : b
+        DFFN ff (.CLK(clk), .D(d[i]), .Q(q[i]));
+    end endgenerate
+`else
+    reg [W-1:0] r = {W{1'b0}};
+    always @(negedge clk) r <= d;
+    assign q = r;
+`endif
+endmodule
 
 // ---- PCLK: the fetcher and the FIFO's write side ----------------------------
 module vid_fetch (
@@ -207,6 +247,11 @@ module vid_pix #(
     reg [23:0] s1_e = 24'd0, s1_o = 24'd0, s2_e = 24'd0, s2_o = 24'd0;
     reg [7:0]  s1_idx = 8'd0;
     // the palette: written from pal_data, read by the writer, both on pix_clk
+    // no_rw_check: a read of the entry being written may see the old colour
+    // or the new for that one clock.  Without it Yosys emulates read-first
+    // by delaying every write a clock through rising-edge registers at the
+    // RAM's pins, after ram_in, which brings the hold race back (VIDEO-007).
+    (* no_rw_check *)
     reg [23:0] pal_mem [0:255];
     reg [23:0] pal_q = 24'd0;
     reg        pal_we = 1'b0;
@@ -214,9 +259,34 @@ module vid_pix #(
     reg [23:0] pal_wd = 24'd0;
 
     // the line buffers: pixel pair p of buffer b at {b, p}, even and odd
+    // no_rw_check as pal_mem's: the writer fills the next line's buffer
+    // while the display reads this line's, so one address is never both
+    (* no_rw_check *)
     reg [23:0] even_mem [0:2047];
+    (* no_rw_check *)
     reg [23:0] odd_mem  [0:2047];
     reg [23:0] even_q = 24'd0, odd_q = 24'd0;
+
+    // the RAMs' clock, and their inputs a half period behind the registers
+    // that compute them (see the header)
+    wire       ram_clk;
+`ifdef VID_RAM_SKEW
+    assign #1 ram_clk = pix_clk;
+`else
+    assign ram_clk = pix_clk;
+`endif
+    wire        lb_we;
+    wire [10:0] lb_wa, lb_ra;
+    wire [23:0] lb_wde, lb_wdo;
+    wire        pm_we;
+    wire [7:0]  pm_wa, pm_ra;
+    wire [23:0] pm_wd;
+    vid_negff #(.W(1 + 11 + 24 + 24 + 11 + 1 + 8 + 24 + 8)) ram_in (
+        .clk(pix_clk),
+        .d({s2_v, s2_buf, s2_ptr, s2_m8 ? pal_q : s2_e, s2_m8 ? pal_q : s2_o,
+            cy[0], cx[10:1], pal_we, pal_wa, pal_wd, s1_idx}),
+        .q({lb_we, lb_wa, lb_wde, lb_wdo, lb_ra, pm_we, pm_wa, pm_wd, pm_ra}));
+
     wire       pair_last = f_m2 ? (wsub[4:0] == 5'd31) :
                            f_m8 ? (wsub == 6'd63) : (wsub[1:0] == 2'd3);
     wire       pop = filling && f_any && (!wv || pair_last);
@@ -329,10 +399,7 @@ module vid_pix #(
         s2_m8 <= s1_m8;
         s2_e <= s1_e;
         s2_o <= s1_o;
-        if (s2_v) begin
-            even_mem[{s2_buf, s2_ptr}] <= s2_m8 ? pal_q : s2_e;
-            odd_mem[{s2_buf, s2_ptr}]  <= s2_m8 ? pal_q : s2_o;
-        end
+        // the write itself is the line buffers' block, a clock on (ram_in)
         if (wv) begin
             wptr <= wptr + 1'b1;
             wsub <= wsub + 1'b1;
@@ -355,9 +422,7 @@ module vid_pix #(
             f_rg <= b2g(f_r + 1'b1);
         end
 
-        // display: read both banks at the pair, choose the half
-        even_q <= even_mem[{cy[0], cx[10:1]}];
-        odd_q  <= odd_mem[{cy[0], cx[10:1]}];
+        // display: both banks are read at the pair (below); choose the half
         de1 <= (cx < H_ACTIVE) && (cy < V_ACTIVE);
         hs1 <= (cx >= HS_START) && (cx < HS_END);
         vs1 <= (cy >= VS_START) && (cy < VS_END);
@@ -385,12 +450,24 @@ module vid_pix #(
         end
     end
 
-    // the palette's block RAM: one write port and one registered read, both
-    // on the pixel clock (ae350_clock_check.py refuses one on two clocks)
-    always @(posedge pix_clk) begin
-        if (pal_we)
-            pal_mem[pal_wa] <= pal_wd;
-        pal_q <= pal_mem[s1_idx];
+    // The block RAMs, each one write port and one registered read, both on
+    // the pixel clock (ae350_clock_check.py refuses one on two clocks), and
+    // every input from ram_in.  The line buffers: stage 2's pair, or its
+    // palette colour, at {buffer, pair}; the display's read at the pair.
+    always @(posedge ram_clk) begin
+        if (lb_we) begin
+            even_mem[lb_wa] <= lb_wde;
+            odd_mem[lb_wa]  <= lb_wdo;
+        end
+        even_q <= even_mem[lb_ra];
+        odd_q  <= odd_mem[lb_ra];
+    end
+
+    // the palette: an entry from pal_data, and stage 1's byte's colour
+    always @(posedge ram_clk) begin
+        if (pm_we)
+            pal_mem[pm_wa] <= pm_wd;
+        pal_q <= pal_mem[pm_ra];
     end
 endmodule
 
