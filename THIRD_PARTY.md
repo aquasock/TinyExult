@@ -156,6 +156,35 @@ they are not derived from any SDL driver's source.
 starting point for which `HAVE_*` macros matter; the file is otherwise this
 project's.
 
+## hdl-util's HDMI transmitter (fpga/ae350_ddr3/hdmi)
+
+- **Use:** the HDMI transmitter that replaces the DVI-only `dvi_tx.v`:
+  `hdmi.sv`, `packet_picker.sv`, `packet_assembler.sv`,
+  `audio_sample_packet.sv`, `audio_clock_regeneration_packet.sv`,
+  `audio_info_frame.sv`, `auxiliary_video_information_info_frame.sv`,
+  `source_product_description_info_frame.sv`, `tmds_channel.sv` and
+  `serializer.sv`, with `hdmi_silent.sv`, the scalar-port wrapper that lets
+  Yosys's classic front end keep the rest of the design on `read_verilog`.
+- **Source:** hdl-util's <https://github.com/hdl-util/hdmi>, vendored into
+  TinyNES at commit `7013393` (`fpga/hdmi/`) and copied from there without
+  change on 2026-11-29; every file's SHA-256 matches TinyNES's copy.
+- **Licence:** MIT, Copyright (c) 2019 Sameer Puri; the licence text is
+  vendored beside the sources as `fpga/ae350_ddr3/hdmi/LICENSE-MIT`, and
+  every file keeps its original header.
+- **Obligation:** the MIT notice and permission text must travel with the
+  source and with any binary that embeds it; `LICENSE-MIT` satisfies this
+  and is not to be removed.
+
+## `i2s_out.sv` (stereo I2S and the sample FIFO)
+
+- **Use:** `fpga/ae350_ddr3/i2s_out.sv`, a stereo sample FIFO the CPU fills
+  through registers, which also hands each frame to the HDMI transmitter.
+- **Source:** TinyNES at commit `7013393` (`fpga/ae350_soc/i2s_out.sv`),
+  copied without change; its SHA-256 matches TinyNES's copy. TinyNES's bus
+  clock is 75 MHz, the same as this image's, so its `MCLK_DIV = 6` gives the
+  same 75 MHz / 1536 = 48,828.125 Hz frame rate here.
+- **Licence:** GPL-3.0-only, the same author's project.
+
 ## Prior art consulted, not imported
 
 - **MiSTer-VCMI** (`76e1e1c`, `sdl-driver/mister/SDL_mistervideo.c`) showed,

@@ -73,6 +73,10 @@ Topic IDs are the `record_id` prefix. An entry reserves a namespace; it does not
   name: "FPGA video path"
   description: "Framebuffer organization, HDMI output and the resolution VCMI requires."
 
+- topic_id: AUDIO
+  name: "FPGA audio path"
+  description: "The stereo sample FIFO, the HDMI transmitter's data islands, the resulting output rate, and the formats the game's audio packs carry."
+
 - topic_id: INPUT
   name: "Keyboard and mouse input"
   description: "The Logitech BLE devices and TinyTang frames that deliver their state to a loaded core."
@@ -133,6 +137,9 @@ Topic IDs are the `record_id` prefix. An entry reserves a namespace; it does not
 | Does TinyVCMI's own video path work, and what does a redraw cost? | VIDEO | VIDEO-003 |
 | Does the image show an 8-bit indexed frame with a palette, and what does a frame cost? | VIDEO | VIDEO-004 |
 | Why did one image show a one-pixel green line, and how is an image's picture accepted? | VIDEO | VIDEO-005 |
+| Which transmitter drives the HDMI port, who owns the raster, and how do seeds now close pix_clk? | VIDEO | VIDEO-006 |
+| How does the AE350 make sound on HDMI, and at what output rate? | AUDIO | AUDIO-001 |
+| Which formats are Exult's music and sound-effect packs, and do they fit the fabric Vorbis decoder? | AUDIO | AUDIO-002 |
 | What do the Logitech keyboard and mouse report? | INPUT | INPUT-001 |
 | Can TinyTang already send keyboard and mouse input into a core? | INPUT | INPUT-002 |
 | Which keyboard and pointer does this board use, and what keeps them reporting to a program under ae350run? | INPUT | INPUT-003 |
@@ -271,7 +278,10 @@ VIDEO-001: "TinyNES and TinyGBC use SDRAM-backed framebuffers and FPGA HDMI scan
 VIDEO-002: "MiSTer-VCMI supports 800x600 and states that VCMI needs at least 800x600"
 VIDEO-003: "TinyVCMI shows 1280x720p60 on HDMI from a 32-bit DDR3 frame buffer: 3,601 frames and flips in 60 s with LATE 0, a correct picture by the user's eye, and a full-frame fill costing the A25 105 ms"
 VIDEO-004: "The TinyExult image (TVV3) shows a frame of palette indexes through a 256-entry palette (CTRL bit 1, PAL at 0xe8010018), 320x180 scaled 4x or, with CTRL bit 2, 640x360 scaled 2x, to 1280x720: 60 fps and LATE 0 with the palette rotated every frame, a 320x180 frame drawn in 1.6 ms and the palette loaded in 41 us; the card's tinyexult.bin is build/ae350/x3 seed 11"
+VIDEO-006: "hdl-util's hdmi_silent transmitter replaced the DVI-only dvi_tx and owns the raster, so vid_pix follows cx/cy led by two; with it pclk closed on all twelve seeds of build/ae350/x4 at 100.9 to 124.5 MHz where x3 closed it on one, seed 2 had no video-RAM hold violation and a clean picture but its DDR3 lane 3 failed to train, and seed 9 was deployed"
 VIDEO-005: "pix_clk on general routing skews by up to 1.5 ns, and nextpnr's hold violations on it land at seed-dependent places; one into the line buffer's green top bit (even_mem.0.1 DIA6) was a one-pixel green line and the intro grass's streaks on build/ae350/x2 seed 8 at every load; no right-side PLL site gives a global pixel clock, so seeds are chosen by their video-RAM hold count and accepted by tools/vid8_check.py"
+AUDIO-001: "Sound leaves the AE350 through TinyNES's i2s_out FIFO at 0xe8030000 and hdl-util's HDMI data islands at 75 MHz / 1536 = 48,828.125 Hz, with clk_audio a one-pixel-clock gate the pixel side raises per I2S frame; a 1 kHz left / 2 kHz right tone was audible on the board with zero underruns and zero drops"
+AUDIO-002: "Exult's digital music pack is 76 stereo 22050 Hz Ogg Vorbis tracks and its four SFX packs are 22050 Hz 16-bit WAV in Flex archives; every track meets MiSTer-Phosphor's fabric decoder except the rate gate, which accepts only 44100 or 48000"
 INPUT-001: "The Logitech K950 supplies an 8-byte boot-keyboard report and the M750 a 4-byte boot-mouse report"
 INPUT-002: "TinyTang sends live mouse frames as command 0x16 and BLE keyboard state as command 0x17"
 INPUT-003: "The board's keyboard and pointer are a Rii K06 on TinyTang's blecombo slot (not INPUT-001's Logitech pair); it drops on supervision timeouts during long card loads and reports again after reconnecting only on TinyTang daf62b5 or later, whose BLE fix stops each drop leaking a connection object"
@@ -2127,6 +2137,46 @@ PROV-002: "This reference began as a copy of TinyVCMI's at 3525a24 (v0.2.0); imp
     - "TinyExult .ai/core-log.md entry 1"
   verification: "The imported text was copied by script from TinyVCMI's file at 3525a24 and compared after the edits: only the parts this record names differ."
 ```
+
+- record_id: AUDIO-001
+  topic_id: AUDIO
+  title: "Sound reaches HDMI through TinyNES's i2s_out FIFO and hdl-util's data islands at 75 MHz / 1536, and is audible on the board"
+  status: VERIFIED
+  verified_date: 2026-11-29
+  statement: "fpga/ae350_ddr3/i2s_out.sv, copied unchanged from TinyNES at commit 7013393, is a stereo sample FIFO the CPU fills through registers at 0xe8030000 and whose stream the HDMI transmitter carries. It makes MCLK by counting the 75 MHz bus clock (MCLK_DIV 6 gives 12.5 MHz), SCLK as MCLK / 4 and LRCK as MCLK / 256, so one sample pair is taken per 1536 bus clocks: 75,000,000 / 1536 = 48,828.125 Hz, not a nominal 48 kHz. Because the rate is the pixel clock's own crystal ratio, hdl-util's Audio Clock Regeneration packet measures CTS against the pixel clock and declares the true rate without a table entry for it. The audio reaches the transmitter's pixel-domain logic through a gated clock rather than a shared one: i2s_out flips audio_toggle once per frame and holds that frame's pair, the pixel side latches the pair when it sees the flip and raises clk_audio for exactly one pixel clock (TinyNES's board result; a free-running 48 kHz clock from the bus domain carried no audio). On this board the unit reported its own rate as 48,827.965 and 48,827.968 Hz against 48,828.125 expected over 10 and 30 second runs, 488,289 and 1,464,851 frames, zero underruns, zero dropped writes and a minimum FIFO level of 1087 of 2048 pairs, and a 1 kHz left / 2 kHz right tone was heard on the HDMI output."
+  consequence: "The AE350 has a working digital audio output at 48,828.125 Hz, so a program needs only to decode and mix into a 2048-pair FIFO in hardware and to keep it between half and nearly full; the deep buffering that hides the card's start-up belongs in software. Because the rate is not 48 kHz, a consumer must resample from a nominal 48 kHz source, and the 0.36 percent error is inaudible but real. The I2S pin outputs (mclk, lrck, sclk, sdin) are unconnected in fpga/ae350_ddr3/top.cst, so a Pmod I2S2 or speaker would need those constraints added and the pins are otherwise trimmed at synthesis."
+  sources:
+    - "TinyNES commit 7013393, fpga/ae350_soc/i2s_out.sv and fpga/ae350_soc/ae350_soc.sv (the toggle and gated clk_audio crossing, and its README section on the two failed handoffs); SHA-256 of the copy in this repository matches"
+    - "TinyExult fpga/ae350_ddr3/i2s_out.sv, fpga/ae350_ddr3/hdmi/, firmware/include/tinyvcmi.h (TV_AUDIO_*), firmware/apps/audio_test/main.c; core-log entry 8"
+    - "TinyNES tools/build_ae350_soc.sh, which shows the 75 MHz AHB bus (50 MHz x 15 / 10) that sets MCLK_DIV"
+  verification: "Built and run on the board on 2026-11-29 under TinyTang at 5 Mbaud with build/ae350/x4 seed 9 (ctrl.bin SHA-256 a84cb3dcd1af3ff838c5d419c0d8b68fc3443b48e97f50195ab77fec7d36178f); the tone was reported audible and good by the operator, and the unit's own counters are the figures quoted. The rate figure is the unit's frame counter measured against the A25 cycle counter, so it verifies the divider, not the sink's reconstruction."
+
+- record_id: AUDIO-002
+  topic_id: AUDIO
+  title: "Exult's music pack is 22050 Hz stereo Ogg Vorbis and its SFX packs are 22050 Hz WAV, which the fabric Vorbis decoder rejects on rate alone"
+  status: VERIFIED
+  verified_date: 2026-11-29
+  statement: "The GOG releases of The Black Gate and Serpent Isle carry no digital music: their STATIC directories hold MT-32 and AdLib XMIDI (MT32MUS.DAT, ADLIBMUS.DAT) and nothing else audible. Exult's digital music and sound effects come from a separate pack (exult_audio.zip on SourceForge, 48,439,905 bytes, SHA-256 72e10efa8664a645470ceb99f6b749ce99c3d5fd1c8387c63640499cfcdbbc68), which holds 76 Ogg Vorbis tracks in music/ and four Flex archives of WAV: sqsfxbg.flx (Roland, 117 entries), sqsfxsi.flx (Roland, 136, four of them stereo), jmsfx.flx (Sound Blaster, 115) and jmsisfx.flx (136), all 16-bit PCM at 22050 Hz. Every one of the 76 tracks is stereo 22050 Hz with blocks 256 and 2048, 35 codebooks, two type-1 floors, two type-2 residues, one submap per mapping and two modes. MiSTer-Phosphor's fabric decoder accepts only 44100 or 48000 Hz (vorbis_header_parser.sv), exactly two channels, block exponents 6 to 11, one submap per mapping, codebook dimensions 1 to 64 with entries times dimensions at most 8192, at most eight floors, residues and mappings, mapping type 0 and no time-domain transform; the tracks meet every one of those but the rate, and each track's setup header parses to the packet's last bit, which is the check tools/audio_pack_check.py makes. Exult chooses these files in MyMidiPlayer::ogg_play_track (audio/Midi.cc) and loads an SFX entry through Pentagram::AudioSample::createAudioSample, which accepts WAV, VOC or Ogg per entry."
+  consequence: "GAP-006 is answered: the packs do not fit the fabric decoder as shipped, and the block is the 22050 Hz rate rather than anything structural, so 22050 to 44100 is an exact doubling if ever wanted. This project nonetheless decodes in software on the A25, where Exult already links libvorbis 1.3.7 (EXULT-002) and its own mixer resamples a 22050 Hz source to the device rate, so no new codec was written. tools/audio_pack_check.py reports each track's and each SFX pack's format and the profile verdict on the host, and is the tool to re-run if the pack is ever replaced."
+  sources:
+    - "SourceForge exult_audio.zip for the Exult project, and its README; the archive's digest is recorded above and it is not committed"
+    - "Exult v1.12.1 audio/README, audio/Midi.cc (ogg_play_track), audio/AudioSample.cc (createAudioSample), docs/ReadMe.html sections 4.6 to 4.10"
+    - "MiSTer-Phosphor rtl/audio/vorbis/vorbis_header_parser.sv, vorbis_setup_codebooks.sv and vorbis_audio_decoder.sv for the accepted profile"
+    - "TinyExult tools/audio_pack_check.py and core-log entry 8"
+  verification: "Read on the host on 2026-11-29 with tools/audio_pack_check.py, whose Vorbis bit reader was checked against ogginfo for the identification fields and against libvorbis 1.3.7's own unpack order (build/deps/src/libvorbis-1.3.7/lib) for codebooks, floors, residues and mappings; the setup parse closes on the framing bit at the packet's end for all 76 tracks. Nothing about these packs has been decoded on the board yet."
+
+- record_id: VIDEO-006
+  topic_id: VIDEO
+  title: "hdl-util's transmitter replaced the DVI-only encoder, owns the raster, and closes pix_clk on every seed"
+  status: VERIFIED
+  verified_date: 2026-11-29
+  statement: "fpga/ae350_ddr3/dvi_tx.v sent video only, with no data islands, so the HDMI port had no path for audio or InfoFrames; it said so in its own header and every HDMI sink accepted the DVI signalling. It is replaced by hdl-util's transmitter (fpga/ae350_ddr3/hdmi, copied unchanged from TinyNES commit 7013393, MIT, Copyright (c) 2019 Sameer Puri): hdmi.sv, packet_picker.sv, packet_assembler.sv, audio_sample_packet.sv, audio_clock_regeneration_packet.sv, audio_info_frame.sv, auxiliary_video_information_info_frame.sv, source_product_description_info_frame.sv, tmds_channel.sv and serializer.sv, behind hdmi_silent.sv, a scalar-port wrapper that keeps the rest of the design on Yosys's read_verilog because the transmitter's unpacked array ports need read_slang. The transmitter now owns the raster and presents cx/cy for the pixel whose colour it samples next clock, so vid_pix follows it with a lead of two pixels (TinyNES's video.sv leads its own pipeline by four; this unit's is shorter), which wraps into the next line and frame as the transmitter's counters do. In the twelve seeds of build/ae350/x4 every seed placed and routed and closed timing: pclk reached 100.91 to 124.49 MHz on all twelve, against build/ae350/x3 where pclk closed on seed 11 alone (101.27 MHz) and failed at 83.95 to 99.70 MHz on the other eleven, and pix_clk closed on all twelve in both sweeps, at 98.91 to 110.45 MHz in x4 against 90.85 to 102.73 MHz in x3. Video-RAM hold violations, the figure VIDEO-005 established as predicting a one-pixel fault, were present on eleven of the twelve seeds and absent only on seed 2."
+  consequence: "The picture path no longer forces a seed choice on timing grounds, so a clean picture no longer trades against closing pix_clk. Seed choice still turns on placement luck: one seed in twelve had no video-RAM hold violation in either sweep. A seed's DDR3 training is an independent risk that the hold count does not predict, and seed 2 is the proof: it had no video-RAM holds and a clean picture, and its DDR3 lane 3 failed to train on every attempt, so seed 9 was deployed instead. dvi_tx.v is kept in the tree uninstantiated as the fallback for an image whose islands need not be trusted."
+  sources:
+    - "TinyNES commit 7013393 fpga/hdmi/ (all eleven sources and LICENSE-MIT) and its README section on the transmitter; every file's SHA-256 matches the copy here"
+    - "TinyExult fpga/ae350_ddr3/hdmi/, fpga/ae350_ddr3/video_ddr3.v (cx_in/cy_in, the LEAD parameter), fpga/ae350_ddr3/top.v and tools/ddr3_write.py (which generates it), tools/ae350_ddr3_sweep.sh (read_slang), THIRD_PARTY.md"
+    - "Build/ae350/x3 and build/ae350/x4 nextpnr.log and the sweep reports; core-log entries 6 and 8"
+  verification: "Twelve seeds of build/ae350/x4 synthesised, placed and routed on 2026-11-29 with the same tools as x3, and tools/ae350_clock_check.py passed on the deployed seed (bus_clk on GB10 at all four taps, seven video block RAMs on one clock). The video bench fpga/ae350_ddr3/tb_video.v passes with the new raster contract pinned to a lead of zero -- 8,294,400 pixels and 27,648,000 TMDS symbols, equal to the pre-change run -- and its six mutants fail. On the board, seed 9's colour bars and Exult's picture showed no column shift, which is what confirms the lead of two; the DDR3 training failure of seed 2 was reproduced on two consecutive loads and the previous image trained clean immediately afterwards."
 
 ---
 

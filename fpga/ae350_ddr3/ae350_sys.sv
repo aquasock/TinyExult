@@ -85,6 +85,12 @@ module ae350_sys #(
     output wire [1:0]    r_way,
     input  wire [255:0]  r_slot,
 
+    // the audio sample FIFO (i2s_out), whose frame stream the HDMI
+    // transmitter carries: a toggle per frame and that frame's pair
+    output wire          aud_toggle,
+    output wire [15:0]   aud_left,
+    output wire [15:0]   aud_right,
+
     // the video unit's registers (exts_video), to and from its pixel side
     output wire          vid_enable,
     output wire [24:0]   vid_base,
@@ -207,28 +213,34 @@ module ae350_sys #(
     );
 
     // The EXTS window holds the UART's registers at 0xe8000000, the video
-    // unit's at 0xe8010000 (exts_video) and the read-latency counters and
-    // the bridge's prefetch depth at 0xe8020000 (exts_perf); TinyNES's link, pads and
-    // audio are not here, so the link's inputs are idle.  Each slave drives
+    // unit's at 0xe8010000 (exts_video), the read-latency counters and the
+    // bridge's prefetch depth at 0xe8020000 (exts_perf) and the audio sample
+    // FIFO at 0xe8030000 (i2s_out); TinyNES's link and pads are not here, so
+    // the link's inputs are idle.  Each slave drives
     // its own hready and hresp, which are combined, and the read data is
     // that of the slave the last transfer went to, as TinyNES chooses it.
-    wire perf_hit = exts_addr[17];
-    wire video_hit = exts_addr[16] && !perf_hit;
-    wire uart_hit = !exts_addr[16] && !perf_hit;
-    wire [31:0] uart_rdata, video_rdata, perf_rdata;
+    wire audio_hit = exts_addr[17] && exts_addr[16];
+    wire perf_hit  = exts_addr[17] && !exts_addr[16];
+    wire video_hit = exts_addr[16] && !exts_addr[17];
+    wire uart_hit  = !exts_addr[16] && !exts_addr[17];
+    wire [31:0] uart_rdata, video_rdata, perf_rdata, audio_rdata;
     wire uart_ready, uart_resp, video_ready, video_resp, perf_ready, perf_resp;
-    reg  data_video = 1'b0, data_perf = 1'b0;
+    wire audio_ready, audio_resp;
+    reg  data_video = 1'b0, data_perf = 1'b0, data_audio = 1'b0;
     always @(posedge bus_clk)
         if (!resetn) begin
             data_video <= 1'b0;
             data_perf <= 1'b0;
+            data_audio <= 1'b0;
         end else if (exts_ready && exts_sel && exts_trans[1]) begin
             data_video <= video_hit;
             data_perf <= perf_hit;
+            data_audio <= audio_hit;
         end
-    assign exts_rdata = data_perf ? perf_rdata : data_video ? video_rdata : uart_rdata;
-    assign exts_ready = uart_ready & video_ready & perf_ready;
-    assign exts_resp = uart_resp | video_resp | perf_resp;
+    assign exts_rdata = data_audio ? audio_rdata : data_perf ? perf_rdata :
+                        data_video ? video_rdata : uart_rdata;
+    assign exts_ready = uart_ready & video_ready & perf_ready & audio_ready;
+    assign exts_resp = uart_resp | video_resp | perf_resp | audio_resp;
 
     exts_perf perf_regs (
         .clk(bus_clk),
@@ -279,6 +291,24 @@ module ae350_sys #(
         .vbl_tog(vid_vbl_tog),
         .in_vbl(vid_in_vbl),
         .late(vid_late)
+    );
+
+    i2s_out sound (
+        .clk(bus_clk),
+        .resetn(resetn),
+        .haddr(exts_addr[11:0]),
+        .htrans(exts_trans),
+        .hsel(exts_sel && audio_hit),
+        .hwrite(exts_write),
+        .hsize(exts_size),
+        .hwdata(exts_wdata),
+        .hready_in(exts_ready),
+        .hrdata(audio_rdata),
+        .hready(audio_ready),
+        .hresp(audio_resp),
+        .audio_toggle(aud_toggle),
+        .audio_left(aud_left),
+        .audio_right(aud_right)
     );
 
     wire fb_valid;

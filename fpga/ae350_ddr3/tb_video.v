@@ -126,8 +126,27 @@ module tb_video;
     wire [15:0]  late;
     wire [23:0]  rgb;
     wire         de, hs, vs;
-    vid_pix pixs (
+    // The transmitter's raster, as hdmi_silent would present it.  The bench
+    // is its own transmitter stub (hdl-util's hdmi.sv cannot be elaborated by
+    // iverilog, TinyNES's note), so it counts the same 1650x750 raster and
+    // pins vid_pix's lead to 0 to keep every check below unchanged.
+    reg  [10:0] raster_x = 11'd0;
+    reg  [9:0]  raster_y = 10'd0;
+    always @(posedge pix_clk) begin
+        if (pix_rst) begin
+            raster_x <= 11'd0;
+            raster_y <= 10'd0;
+        end else if (raster_x == 11'd1649) begin
+            raster_x <= 11'd0;
+            raster_y <= (raster_y == 10'd749) ? 10'd0 : raster_y + 1'b1;
+        end else begin
+            raster_x <= raster_x + 1'b1;
+        end
+    end
+
+    vid_pix #(.LEAD(0)) pixs (
         .pix_clk(pix_clk), .pix_rst(pix_rst),
+        .cx_in(raster_x), .cy_in(raster_y),
         .enable(enable), .base_line(base_line), .base_tog(base_tog), .base_ack(base_ack),
         .vbl_tog(vbl_tog), .in_vbl(in_vbl), .late(late),
         .mode8(mode8), .scale2(scale2), .pal_data(pal_data), .pal_tog(pal_tog), .pal_ack(pal_ack),
@@ -238,6 +257,32 @@ module tb_video;
 
     // ---- the raster as the sink sees it -----------------------------------
     integer x = 0, y = 0, frame = -1, hcount = 0, de_lines = 0, show_page = 0;
+
+    // No later than this a passing run has finished (it takes 183 ms).
+    initial begin
+        #300ms;
+        $display("      WATCHDOG at 300 ms: frame %0d, x %0d y %0d, pix cx %0d cy %0d",
+                 frame, x, y, pixs.cx, pixs.cy);
+        $display("FAIL  video: watchdog, the run never reached frame %0d", LAST);
+        $finish;
+    end
+
+    // Progress and a watchdog: this bench has no other stop condition, so a
+    // wrong raster contract hangs it rather than failing it.  Every pixel
+    // clock of sim time is counted and reported once a millisecond; four
+    // hundred milliseconds is more than twice the 183 ms a passing run
+    // takes, so reaching it means something stalled.
+    integer clk_count = 0;
+    always @(posedge pix_clk) begin
+        clk_count = clk_count + 1;
+        // 100_000 is not a multiple of the 1650-clock line, so the sample
+        // point walks the line instead of always landing on its first pixel
+        if (clk_count % 100_000 == 0) begin
+            $display("      progress: %0d us, frame %0d, x %0d y %0d de %b pix cx %0d cy %0d",
+                     clk_count / 74, frame, x, y, de, pixs.cx, pixs.cy);
+            $fflush;
+        end
+    end
     integer pix_checked = 0, hs_at = -1, vs_line = -1, hs_len = 0;
     reg     de_d = 1'b0, vs_d = 1'b0, hs_d = 1'b0;
     reg [31:0] late_at_frame1 = 32'd0;

@@ -158,6 +158,16 @@ module top (
     wire [3:0] f_wg, f_rg;
     wire [23:0] vid_rgb;
     wire vid_de, vid_hs, vid_vs;
+    wire [10:0] vid_cx;                         // the transmitter's raster
+    wire [9:0]  vid_cy;
+    wire [2:0]  vid_tmds;                       // serialised TMDS bits
+    wire        vid_tmds_clk;
+    wire        aud_toggle;                     // i2s_out, one flip a frame
+    wire [15:0] aud_in_l, aud_in_r;
+    reg  [1:0]  aud_toggle_sync = 2'b00;
+    reg         aud_toggle_seen = 1'b0;
+    reg         aud_clk = 1'b0;                 // gated pixel clock, one wide
+    reg  [15:0] aud_l = 16'd0, aud_r = 16'd0;
     wire [383:0] perf_snap;                     // ddr3_perf's counters, for exts_perf
     wire perf_snap_tog;
     assign core_rx = cpu_run ? 1'b1 : uart_rx;
@@ -1224,6 +1234,7 @@ module top (
     ae350_sys soc (
         .bus_clk(bus_clk), .core_clk(core_clk), .pll_locked(cpu_lock), .run(cpu_run),
         .uart_tx(soc_tx), .uart_rx(cpu_run ? uart_rx : 1'b1),
+        .aud_toggle(aud_toggle), .aud_left(aud_in_l), .aud_right(aud_in_r),
         .q_we(q_we), .q_waddr(q_waddr), .q_wdata(q_wdata), .q_wgray(q_wgray),
         .q_rgray(q_rgray), .r_tog(r_tog), .r_way(r_way), .r_slot(r_slot),
         .vid_enable(vid_enable), .vid_base(vid_base), .vid_base_tog(vid_base_tog),
@@ -1254,6 +1265,31 @@ module top (
         .x_valid(x_valid), .x_ready(x_ready), .x_we(x_we), .x_rvalid(x_rvalid),
         .rd_load(ctrl_rd), .v_valid(v_valid), .v_ready(v_ready), .v_rvalid(v_rvalid),
         .arb_dbg(arb_dbg), .p_open(p_open), .snap(perf_snap), .snap_tog(perf_snap_tog));
+    // The transmitter takes the I2S unit's stream.  Its audio inputs live on
+    // the pixel clock: i2s_out flips a toggle once per frame and holds that
+    // frame's pair, the pixel side latches the pair when it sees the flip and
+    // raises clk_audio for one pixel clock.  That gated pixel clock is how the
+    // transmitter's audio logic must be clocked; a free-running clock from the
+    // bus domain carried no audio at all (TinyNES's board result).
+    always @(posedge pix_clk) begin
+        if (pix_rst) begin
+            aud_toggle_sync <= 2'b00;
+            aud_toggle_seen <= 1'b0;
+            aud_clk <= 1'b0;
+            aud_l <= 16'd0;
+            aud_r <= 16'd0;
+        end else begin
+            aud_toggle_sync <= {aud_toggle_sync[0], aud_toggle};
+            aud_clk <= 1'b0;
+            if (aud_toggle_sync[1] != aud_toggle_seen) begin
+                aud_toggle_seen <= aud_toggle_sync[1];
+                aud_l <= aud_in_l;
+                aud_r <= aud_in_r;
+                aud_clk <= 1'b1;
+            end
+        end
+    end
+
     // 1280x720 from the DDR3: the fetcher on PCLK, the raster on pix_clk
     vid_fetch vfetch (
         .pclk(pclk), .rst(x_rst), .req_tog(req_tog), .req_addr(req_addr), .req_len(req_len),
@@ -1264,16 +1300,30 @@ module top (
         .pix_clk(pix_clk), .pix_rst(pix_rst),
         .enable(vid_enable), .base_line(vid_base), .base_tog(vid_base_tog),
         .base_ack(vid_base_ack), .vbl_tog(vid_vbl_tog), .in_vbl(vid_in_vbl), .late(vid_late),
+        .cx_in(vid_cx), .cy_in(vid_cy),
         .mode8(vid_mode8), .scale2(vid_scale2), .pal_data(vid_pal_data),
         .pal_tog(vid_pal_tog), .pal_ack(vid_pal_ack),
         .req_tog(req_tog), .req_addr(req_addr), .req_len(req_len),
         .f_mem(f_mem), .f_wg(f_wg), .f_rg(f_rg),
         .rgb(vid_rgb), .de(vid_de), .hs(vid_hs), .vs(vid_vs));
-    dvi_tx hdmi (
-        .pix_clk(pix_clk), .pix_clk5(pix_clk5),
-        .rgb(vid_rgb), .de(vid_de), .hs(vid_hs), .vs(vid_vs),
-        .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
-        .tmds_d_p(tmds_d_p), .tmds_d_n(tmds_d_n));
+    // hdl-util's transmitter (fpga/ae350_ddr3/hdmi, THIRD_PARTY.md): the
+    // picture, the syncs, the guard bands and the data islands that carry
+    // audio.  It owns the raster and drives vid_pix by cx/cy.  The DVI-only
+    // dvi_tx.v is kept in the tree, uninstantiated, as the fallback for an
+    // image whose islands need not be trusted.
+    hdmi_silent hdmi (
+        .clk_pixel(pix_clk), .clk_pixel_x5(pix_clk5), .clk_audio(aud_clk),
+        .audio_left(aud_l), .audio_right(aud_r),
+        .reset(pix_rst),
+        .rgb(vid_rgb),
+        .tmds(vid_tmds), .tmds_clock(vid_tmds_clk),
+        .cx(vid_cx), .cy(vid_cy));
+    // {clock lane, red, green, blue}, the order the ELVDS buffer takes
+    wire [3:0] tmds_word = {vid_tmds_clk, vid_tmds};
+    ELVDS_OBUF tmds_buf [3:0] (
+        .I(tmds_word),
+        .O({tmds_clk_p, tmds_d_p}),
+        .OB({tmds_clk_n, tmds_d_n}));
 endmodule
 module bnd_ff #(parameter [0:0] INIT = 1'b0) (input wire CLK, input wire D, output wire Q);
 `ifdef YOSYS

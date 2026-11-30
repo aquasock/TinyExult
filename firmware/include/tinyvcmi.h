@@ -69,6 +69,32 @@
 #define TV_VID_FRAME_BYTES (TV_VID_STRIDE * TV_VID_HEIGHT)
 #define TV_VIDEO_BASE  0x7f000000u /* 16 MiB below the block RAM */
 
+/* The audio unit (fpga/ae350_ddr3/i2s_out.sv, TinyNES's own), a stereo sample
+ * FIFO the CPU fills; the same stream goes to the HDMI transmitter's data
+ * islands.  One sample pair is taken per frame at TV_AUDIO_RATE_HZ -- the bus
+ * clock divided by 1536, because the unit makes MCLK by counting 75 MHz / 6
+ * and LRCK is MCLK / 256 -- from a FIFO of TV_AUDIO_DEPTH pairs.  An empty
+ * FIFO plays silence and counts an underrun, and a write to a full one is
+ * dropped and counted, so a program that falls behind sees numbers rather
+ * than a hang.  A pair is left in bits 31:16 and right in 15:0, two's
+ * complement. */
+#define TV_AUDIO_REG(offset) (*(volatile uint32_t *)(0xe8030000u + (offset)))
+#define TV_AUDIO_ID      TV_AUDIO_REG(0x00) /* read: TV_AUDIO_ID_VALUE */
+#define TV_AUDIO_CTRL    TV_AUDIO_REG(0x04) /* bit 0 plays; write bit 1 flushes */
+#define TV_AUDIO_STATUS  TV_AUDIO_REG(0x08) /* level bits 11:0, underruns 31:16 */
+#define TV_AUDIO_DATA    TV_AUDIO_REG(0x0c) /* write: one pair, {left, right} */
+#define TV_AUDIO_FRAMES  TV_AUDIO_REG(0x10) /* read: frames sent since reset */
+#define TV_AUDIO_DROPS   TV_AUDIO_REG(0x14) /* read: writes to a full FIFO */
+#define TV_AUDIO_ID_VALUE 0x544e4131u /* "TNA1" */
+#define TV_AUDIO_ENABLE   0x1u
+#define TV_AUDIO_FLUSH    0x2u
+#define TV_AUDIO_LEVEL(s) ((s) & 0xfffu)
+#define TV_AUDIO_UNDERRUNS(s) ((s) >> 16)
+#define TV_AUDIO_DEPTH    2048u
+#define TV_AUDIO_RATE_HZ  48828u /* 75000000 / 1536, not a nominal 48 kHz */
+#define TV_AUDIO_RATE_NUM 75000000u
+#define TV_AUDIO_RATE_DEN 1536u
+
 /* Read-latency counters (fpga/ae350_ddr3/exts_perf.sv, ddr3_perf.v), read
  * only but for TV_PERF_PF_DEPTH, counting from reset and wrapping; see
  * exts_perf.sv for each word.  TV_PERF_SNAP(0..7) and TV_PERF_SNAP_HI(8..11)
