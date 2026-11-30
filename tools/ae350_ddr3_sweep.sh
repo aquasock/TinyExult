@@ -53,7 +53,7 @@ cells="$oss_suite/share/yosys/gowin/cells_xtra_gw5a.v"
    -f $(dirname "$nextpnr_himbaechel")/genfix/chipdb.bba ]] ||
     { echo "refused: $nextpnr_himbaechel is not a tools/nextpnr_arcs.sh build, whose timing" >&2
       echo "  leaves every path through a LUT1 to LUT3 untimed (TOOL-065, TOOL-070); set" >&2
-      echo "  NEXTPNR_HIMBAECHEL=/home/vash/tools/nextpnr-tinyvcmi-arcs/nextpnr-himbaechel" >&2
+      echo "  NEXTPNR_HIMBAECHEL=$tang_tools/nextpnr-tinyvcmi-arcs/nextpnr-himbaechel" >&2
       echo "  (a warning here let three sweeps, x4 to x6, through untimed: VIDEO-006)" >&2
       exit 1; }
 (cd "$root/tools" && python3 ddr3_write.py --check) || exit 1

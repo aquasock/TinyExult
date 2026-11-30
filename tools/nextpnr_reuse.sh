@@ -4,7 +4,7 @@
 # (tools/reuse_place.py, tools/nextpnr_reuse.patch, REUSE_FROM in
 # tools/ae350_ddr3_sweep.sh).
 #
-#   nextpnr_reuse.sh [OUT]        (default /home/vash/tools/nextpnr-reuse)
+#   nextpnr_reuse.sh [OUT]        (default $TANG_TOOLS/nextpnr-reuse)
 #
 # The patch is to common/place/placer_heap.cc: a cell bound from the json is
 # fixed by name, but a carry chain or a CLKDIV pair is packed at run time, so a
@@ -26,9 +26,9 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # imports; without it the build stops at "No module named 'apycula'"
 # shellcheck source=tools/openflow_env.sh
 source "$root/tools/openflow_env.sh"
-out=${1:-/home/vash/tools/nextpnr-reuse}
+out=${1:-$tang_tools/nextpnr-reuse}
 fork=${NEXTPNR_FORK:-/run/media/vash/GIT/nextpnr-mathieufro}
-arcs=${NEXTPNR_ARCS:-/home/vash/tools/nextpnr-tinyvcmi-arcs}
+arcs=${NEXTPNR_ARCS:-$tang_tools/nextpnr-tinyvcmi-arcs}
 jobs=${JOBS:-$(nproc)}
 
 [[ -f $fork/CMakeLists.txt ]] || { echo "no nextpnr source at $fork" >&2; exit 1; }

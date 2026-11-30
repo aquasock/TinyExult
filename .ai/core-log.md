@@ -481,3 +481,47 @@ Reuse is ready for the next RTL change, and the first thing to try it on is the 
 - User Test: PASS
 
 ---
+
+## 13 COMMIT Unreleased 2026-11-30T16:40:43-07:00
+
+#### Coming From:
+
+Unreleased e8dca01
+
+#### Purpose:
+
+Move every TinyTang toolchain out of `/home/vash`, where the operator directed nothing TinyTang may build, into the synced `Tang-Build` checkout beside this repository.
+
+#### Outcome:
+
+The toolchains now live under `/run/media/vash/GIT/Tang-Build/toolchain` and the flow runs from there, verified end to end; `tools/openflow_env.sh` derives `TANG_TOOLS` from this repository's own location (`../Tang-Build/toolchain`) instead of naming a home directory, and exports it with `GOWINHOME` besides the `OSS_CAD_SUITE`, `NEXTPNR_HIMBAECHEL`, `APICULA_FORK` and `PYDEPS` overrides it already had, so a checkout moved anywhere still finds its tools. `Tang-Build/toolchain/` is gitignored and holds oss-cad-suite 2.6 GB, the Gowin IDE 2.6 GB, the xPack and arm-gnu cross toolchains, `pydeps`, the three nextpnr builds including the reuse one, and the loose vendor artefacts; `Tang-Build/build/`, already ignored, took the FPGA experiments (seventeen `clock-smoke-*`, `pnr-test`, `desktop-*`, `hdmi-capture`) rather than polluting `toolchain`. Every copy was checked by apparent byte size and file count, which caught a real fault: `rsync -a` without `-H` had duplicated the 102 hardlinked files of arm-gnu-toolchain, making the copy 66 MB larger than the source, so it was recopied with `-H` and the file lists compared identical. Nine scripts that named the Gowin IDE fallback in `/home/vash/tools` now take `GOWINHOME` and fall back to `$TANG_TOOLS/gowin-1.9.11.03`, failing with a message when neither resolves, and five more absolute paths became `$tang_tools` or `$OSS_CAD_SUITE` references; `grep` finds no `/home/vash` left anywhere in `tools/`. Proven working from the new location with the environment cleared: yosys 0.69+260, nextpnr 0.11.1-78-g16237b0f, apycula and msgspec importing, the Gowin `prim_sim.v` present, the patched chipdb `ec0b7e93` beside the arcs binary, and `tools/reuse_place.py` plus the relocated reuse nextpnr reproducing x11 seed 9's 116,027 cells with no difference. The old `/home/vash/tools` and `/home/vash/oss-cad-suite` were left in place deliberately: ten repositories under `/run/media/vash/GIT` name those paths (Tang-Build 32 files, TinyVCMI 14, Tang-Phosphor 14, TinyTang 6, Tang-PSX 3, TinyMaps 3, Tiny89 2, MiSTer-DCSS, TinyPhosphor and TinyExult), so deleting them breaks nine other projects until each is migrated in its own cycle, and the operator owns that decision. `qmk-keychron`, `qmk-py`, `k2he-ps3` and `k2he-restore` were left untouched as keyboard work rather than TinyTang's. The move put `/run/media/vash/GIT` at 98 per cent used. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing and all 142 record IDs unique, inside a YAML block and in the fast index and the routing table, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 13 of 100 entries.
+
+#### Next Steps:
+
+Migrate the other nine repositories to `Tang-Build/toolchain` in their own cycles, Tang-Build first since its `TOOLCHAIN.md` is what documents the paths, and only then delete `/home/vash/tools` and `/home/vash/oss-cad-suite`, which is what actually frees the 10 GB and completes the operator's directive; the files under `/home/vash` at the project root also want moving, `tinyexult-gui.sh`, `tinynes-gui.sh` and the `Desktop/reboot_in` that entry 11 names. Two open risks: `/run/media/vash/GIT` stands at 98 per cent used with 20 GB free, so the next large build or sweep may fill it, and the reuse toolchain depends on the fork's uncommitted `globals.cc` and `gowin.cc` work, which `tools/nextpnr_reuse.sh` records as `source.diff` beside each build but which no commit protects. Entry 12's remainder stands: the first RTL change to try reuse on is the pixel clock's global route, `tinyexult.bin` on the card is still `b71dd583...` rather than the gate-passed `ae2990a6...`, and sweeps now run eight seeds. Entries 6 to 11's open items stand unchanged.
+
+#### Files Modified:
+
+- tools/ae350_ddr3_sweep.sh
+- tools/build_ddr3_ctrl_variant.sh
+- tools/ddr3_ctrl_sweep.sh
+- tools/dqs_port_probe.py
+- tools/fs_site_diff.py
+- tools/nextpnr_arcs.sh
+- tools/nextpnr_reuse.sh
+- tools/openflow_env.sh
+- tools/run_ddrdll_oracle.sh
+- tools/sim_ddr3_mpr.sh
+- tools/sim_ddr3_phy_bringup.sh
+- tools/sim_ddr3_write.sh
+- tools/vendor_memsync_trace.py
+- tools/vendor_read_cal_trace.py
+- tools/vendor_read_gate_trace.py
+
+#### Status:
+
+- Build: PASS
+- Deployment: N/A
+- User Test: N/A
+
+---
