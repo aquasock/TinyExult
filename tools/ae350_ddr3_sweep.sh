@@ -30,6 +30,16 @@
 # violation is a regression: something, such as Yosys's read-first write
 # delay, has come between those registers and the RAMs again.  A chosen seed
 # is accepted only after tools/vid8_check.py passes on the board.
+#
+# REUSE_FROM=DIR starts each seed from an earlier build's placement
+# (tools/reuse_place.py): DIR is a seed directory of a previous sweep
+# ($out/s<N>) or its ctrl-routed.json.  Placement then takes seconds instead
+# of twenty minutes and lands on the same bels for all but the handful of
+# carry chains whose packing changed, so a seed varies only the routing.  It
+# needs a nextpnr carrying tools/nextpnr_reuse.patch, and this script refuses
+# one that does not.  The reused placement is a sample of the pixel clock's
+# skew (TOOL-084), so an image built this way is screened by
+# tools/board_gate.sh like any other and is not accepted on its timing alone.
 # Nothing here touches the board.  Run tools/sim_ae350_ddr3.sh and
 # tools/sim_ddr3_ctrl.sh first.
 set -uo pipefail
@@ -95,6 +105,23 @@ yosys -Q -T -q -l "$out/synth.log" -p "
     write_json $out/ctrl.json
 " || exit 1
 python3 "$root/tools/ddr3_boundary_check.py" "$out/ctrl.json" || exit 1
+# An earlier build's placement, if one is offered.  nextpnr binds what the
+# json says and will not move it, and a partially bound cluster is what the
+# patch's normalise_clusters() exists to repair, so both the patch and the
+# placement have to be there before a seed runs.
+json="$out/ctrl.json"
+if [[ -n ${REUSE_FROM:-} ]]; then
+    src=${REUSE_FROM}
+    [[ -d $src ]] && src="$src/ctrl-routed.json"
+    [[ -f $src ]] || { echo "refused: REUSE_FROM=$REUSE_FROM has no ctrl-routed.json" >&2; exit 1; }
+    grep -qa "placement reuse support" "$nextpnr_himbaechel" || {
+        echo "refused: $nextpnr_himbaechel lacks tools/nextpnr_reuse.patch, and would" >&2
+        echo "  throw on a partially bound cluster; build it with tools/nextpnr_reuse.sh" >&2
+        exit 1; }
+    python3 "$root/tools/reuse_place.py" "$src" "$out/ctrl.json" "$out/reuse.json" \
+        --cst "$ssrc/top.cst" || exit 1
+    json="$out/reuse.json"
+fi
 # bus_clk must reach the AE350 through GB10 (TinyNES DEV-016) and the pixel
 # clock must use a measured bridge set; tools/ae350_clock_check.py checks
 # both on the routed design, whatever this order is.
@@ -102,7 +129,7 @@ export NPNR_GOWIN_CLK_FIRST=${NPNR_GOWIN_CLK_FIRST:-bus_clk}
 for s in "$@"; do
     sta=""; [[ -n ${TINYVCMI_SWEEP_STA:-} ]] && \
         sta="--post-route $root/tools/ddr3_sta.py"
-    (TINYVCMI_CTRL_JSON=$out/ctrl.json TINYVCMI_CST=$ssrc/top.cst TINYVCMI_SDC=$ssrc/open.sdc \
+    (TINYVCMI_CTRL_JSON=$json TINYVCMI_CST=$ssrc/top.cst TINYVCMI_SDC=$ssrc/open.sdc \
      TINYVCMI_STA_DUMP=$out/s$s/sta.json \
      TINYVCMI_PNR_EXTRA="--timing-allow-fail --placer-heap-beta 0.7 --pre-place $root/tools/ae350_place.py $sta ${TINYVCMI_SWEEP_EXTRA:-}" \
      "$root/tools/ddr3_pin_seed.sh" "$s" "$out/s$s" >"$out/s$s.out" 2>&1) &

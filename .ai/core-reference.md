@@ -250,6 +250,7 @@ Topic IDs are the `record_id` prefix. An entry reserves a namespace; it does not
 | In what unit does the port's SDL_GetTicks count, and why did Exult run ten times too fast? | TOOL | TOOL-082 |
 | Which sweeps ran untimed, how is that recognised, and what refuses it now? | TOOL | TOOL-083 |
 | Do hold violations on the pixel clock reach the board, and how is an image accepted? | TOOL | TOOL-084 |
+| Can a build start from an earlier build's placement, and what does that preserve? | TOOL | TOOL-085 |
 | Why did the Gowin control miss PCLK timing? | TOOL | TOOL-028 |
 | Which sources and licenses constrain reuse? | PROV | PROV-001 |
 | Where do this reference's imported records come from, and how are they read here? | PROV | PROV-002 |
@@ -398,6 +399,7 @@ TOOL-084: "Flop-to-flop holds on the general-routed pix_clk reach the board (x8 
 TOOL-078: "VCMI 1.7.5 builds static with MiSTer's options and reaches its main menu on HDMI in about 12 minutes, given int32_t as int in the toolchain, its own code-page converter and event loop, /card and /ram directories, video-only SDL and 8 MiB thread stacks"
 TOOL-031: "LiteDRAM's control layer alone generates, synthesises and places in the open flow at ~1% of the LUTs, with none of TOOL-025's three gaps"
 TOOL-030: "Closed-page scatter READs do not reach the read capture in the open or the vendor build of the same RTL; no cadence, gate position or shared RCLKSEL recovers them, and failing READs return other rows' patterns"
+TOOL-085: "nextpnr restores a cell's bel from NEXTPNR_BEL in the json and never moves it, so a new netlist can start from an earlier build's placement: 13 s against 1,381 s, and 116,027 of 116,027 cells identical when nothing changed, the normal flow producing the byte-identical image; a partially bound cluster (packer-created chain members) throws, which tools/nextpnr_reuse.patch's normalise_clusters repairs; placement is preserved but the seed's routing still varies, so pix_clk can still fail on one seed and one reusable seed of three failed placement for want of room at one tile"
 PROV-001: "Reuse source and interface ideas with their original license boundaries and attribution intact"
 PROV-002: "This reference began as a copy of TinyVCMI's at 3525a24 (v0.2.0); imported records cite TinyVCMI's paths and log entries until revised here"
 ```
@@ -2261,6 +2263,19 @@ PROV-002: "This reference began as a copy of TinyVCMI's at 3525a24 (v0.2.0); imp
     - "TinyExult tools/audio_check.py, tools/board_gate.sh, firmware/apps/audio_test"
     - "TinyExult build/runs/x9s18 (hdmi_tone.wav, hdmi_exult.wav, audio2.log), build/runs/x5s9/hdmi_tone.wav, build/runs/gate-* (tone.wav, audio_check.txt), build/runs/x8s9/hdmi_exult.wav, not committed; core-log entry 11"
   verification: "audio_check was proved both ways on the x9 seed 18 and x5 seed 9 recordings before it was used, and agreed with the operator's ear on x9 seed 18, x5 seed 9 and x8 seed 9. Which packets the sink rejects, and why, was not established: no InfoFrame or packet capture was taken."
+
+- record_id: TOOL-085
+  topic_id: TOOL
+  title: "nextpnr restores a cell's bel from the json, but throws on a partially bound cluster, and reuse needs that repaired"
+  status: VERIFIED
+  verified_date: 2026-11-30
+  statement: "Loading a routed json, nextpnr restores every cell that carries NEXTPNR_BEL and BEL_STRENGTH (common/kernel/basectx.cc, attributesToArchInfo), and both placers then treat a bound cell as fixed and never move it (placer_heap.cc place_constraints, placer1.cc). Placement is about 1,381 s of a 1,670 s single-seed AE350 build; with 88,667 of 89,415 placeable cells bound from a previous build it fell to 13 s. But the placer places a cluster as a whole from its root, while a cell's bel is bound by name: a design loaded with an earlier build's placement arrives with 746 clusters whose packing changed, mostly ALU carry chains and the CLKDIV pair, so a root can be bound while members created during packing are not. Those members then sit in neither place_cells nor cell_locs and total_hpwl() ends the run with std::out_of_range at placer_heap.cc:1015. With every cluster made wholly bound or wholly free before the placer reads the design, placement completes; 12,289 members are bound beside their root and 26 clusters are released."
+  consequence: "An unchanged netlist keeps its placement exactly: reusing x8 seed 9's own placement reproduced all 116,027 placed cells on the identical bel, and the same binary through the normal flow produced the byte-identical image the sweep had deployed. Placement reuse is therefore a re-parameterisation of the build, not a change to it, and it removes the placement lottery of TOOL-084 for everything already placed. It does not remove the routing lottery: routing still follows the seed, so pix_clk, which runs on general routing, can fail on one seed where another closes, and one reused seed of three here failed placement outright because a single tile (X159Y62, in the HDMI region) had no room left for the route-through LUTs that packing inserts. Reuse also needs the patched binary, because an unpatched one throws rather than choosing; both tools/ae350_ddr3_sweep.sh and tools/reuse_place.py check for the marker and refuse."
+  sources:
+    - "nextpnr-mathieufro common/kernel/basectx.cc:185-222 (archInfoToAttributes, attributesToArchInfo), common/place/placer_heap.cc:176-190, 464-508, 1003-1027 (place, place_constraints, total_hpwl), common/place/placer1.cc:152"
+    - "TinyExult tools/nextpnr_reuse.patch, tools/nextpnr_reuse.sh (which copies the fork's working tree, records git diff HEAD as source.diff, and leaves the fork untouched), tools/reuse_place.py, tools/ae350_ddr3_sweep.sh (REUSE_FROM); core-log entry 12"
+    - "TinyExult build/ae350/x8/s9 (the reference seed), build/reuse/{noop-place,route-s9,ctrl-s9}, build/ae350/x11/s1 and s2, not committed"
+  verification: "Measured on 2026-11-30 against x8 seed 9's own netlist: placement 1,381 s to 13.4 s; 116,017 of 116,027 cells on the identical bel from reuse, 116,027 of 116,027 from the patched binary through the normal flow; determinism was checked by two identical reuse runs. The 5m01s full reuse build's clocks all closed, and tools/board_gate.sh passed its image on the board (ctrl.bin ae2990a6..., ctrl.fs 9236bf9e...) with the operator's eye on the colour bars. The control build's image was byte-identical to the deployed one: ctrl.fs 74be1023... and ctrl.bin b71dd583...980806, both matching build/ae350/x8/s9's. Not tested: reuse onto a netlist whose RTL actually changed, which is what the feature exists for; the one changed-design-like case, seed 1's failure, came from a packing change rather than an RTL edit."
 ```
 
 ---

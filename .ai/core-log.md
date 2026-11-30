@@ -448,3 +448,36 @@ Put the pixel clock on the global network, which would end the placement lottery
 - User Test: PASS
 
 ---
+
+## 12 COMMIT Unreleased 2026-11-30T16:28:15-07:00
+
+#### Coming From:
+
+Unreleased 6b1c13a
+
+#### Purpose:
+
+Make a build start from an earlier build's placement, as the operator asked, so the sweep's ~28 minutes a seed stop gating every RTL iteration on nextpnr's placer.
+
+#### Outcome:
+
+A nextpnr build now starts from an earlier build's placement, cutting placement from 1,381 s to 13 s and a seed's place, route and pack from about 28 minutes to 5m01s, and the operator accepted it. nextpnr restores any cell carrying `NEXTPNR_BEL` from the json and its placers never move a bound cell (`common/kernel/basectx.cc`, `placer_heap.cc`), so `tools/reuse_place.py` copies bel names from a previous `ctrl-routed.json` onto a freshly synthesised netlist, leaving the `.cst`'s cells, the bel families the placer does not own and any name or type it cannot match; it refuses below 95 per cent coverage of the cells the placer owns. That alone was not enough: a cell is bound by name but a cluster is placed as a whole from its root, and a stale placement arrives with 746 clusters, mostly ALU carry chains and the CLKDIV pair, whose roots are bound while members created during packing are not, and those members then sit in neither the solve set nor the location map, which ended the run with `std::out_of_range` in `total_hpwl()`. `tools/nextpnr_reuse.patch` adds `normalise_clusters()`, which makes every cluster wholly bound, binding 12,289 members beside their roots, or wholly free, releasing 26, before the placer reads the design, and logs a marker both `tools/ae350_ddr3_sweep.sh` (its new `REUSE_FROM`) and `tools/reuse_place.py` require; `tools/nextpnr_reuse.sh` builds such a binary out of tree from the fork without touching it, and proves by hiding the chipdb that the result reads the patched one rather than carrying its own, the fault of TOOL-083; a rebuild from scratch reproduced all 116,027 bound cells of x11 seed 9 in 13.43 s. Copying the fork's committed tree alone is not enough and is how one build here failed: the fork carries uncommitted work of its own, the `NPNR_GOWIN_CLK_FIRST`/`CLK_LAST` global-router changes that decide whether `bus_clk` reaches the AE350 through GB10, and a `HEAD`-only build placed, asserted in `array2d.h` and died, so the script copies the working tree, records `git diff HEAD` beside the build as `source.diff` and applies the reuse patch only when it is not already there. Reuse reproduces a placement exactly: x8 seed 9's own placement came back with 116,017 of 116,027 cells on the identical bel and the ten that moved were released carry chains, and the patched binary through the normal flow, with no injection, put 116,027 of 116,027 on the identical bel and produced `ctrl.fs` `74be1023...` and `ctrl.bin` `b71dd583...980806`, byte-identical to the deployed image, so the patch is inert on the normal path. Sweep x11 reused x8 seed 9's placement: seed 9 took 6m33s beside two others and repeated `ae2990a6...95414f6c` exactly, all clocks closing with 1 hold, and `tools/board_gate.sh` passed its upload, training, `vid8_check` at both scales and `audio_check` with `UNDER=0 DROPS=0`, the operator finding the colour bars perfect. Two limits came with it. Routing still varies with the seed, so `pix_clk`, on general routing (TOOL-084), failed at 73.71 MHz on x11 seed 2 though it closed on seed 9; and x11 seed 1 failed placement outright, one tile in the HDMI region, `X159Y62`, having no room for the route-through LUTs packing inserts once 12,289 members were bound rigidly, which a seed retry costs six minutes to escape. Not tested is reuse onto a netlist whose RTL actually changed, which is the case the feature exists for. TOOL-085 was added. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing and all 142 record IDs unique, inside a YAML block and in the fast index and the routing table, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 12 of 100 entries.
+
+#### Next Steps:
+
+Reuse is ready for the next RTL change, and the first thing to try it on is the pixel clock's global route (TOOL-084), which is the finding that made this work worth doing: with a seed at 5m01s, a sweep can screen many placements. Two things are owed first. The binary carrying `tools/nextpnr_reuse.patch` is outside the repository at `/home/vash/tools/nextpnr-reuse`, built by `tools/nextpnr_reuse.sh`; until it is rebuilt from a checkout, no sweep can reuse, so it should be built once per session and its `NEXTPNR_HIMBAECHEL` exported. And `tools/board_gate.sh` has passed `ae2990a6...` but `/root/cores/console138k/tinyexult.bin` is still x8 seed 9, `b71dd583...`, whose image the operator has played; promoting the reuse image needs the operator's word, since it is a different routing of the same placement. The operator directed that future sweeps run eight seeds rather than twelve. Entries 6 to 11's open items stand: start-up's card reads, the `TANG_RACE=1` control, double-buffering the 8-bit page, the absent I2S pin constraints, the up-to-168 ms audio latency, Exult's new-game intro with the Guardian's speech never exercised on the current image, and the operator's decisions on carrying these findings back to TinyVCMI and TinyNES.
+
+#### Files Modified:
+
+- tools/ae350_ddr3_sweep.sh
+- tools/nextpnr_reuse.patch
+- tools/nextpnr_reuse.sh
+- tools/reuse_place.py
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

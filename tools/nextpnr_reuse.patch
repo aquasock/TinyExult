@@ -1,0 +1,106 @@
+diff --git a/common/place/placer_heap.cc b/common/place/placer_heap.cc
+index 517660de..63a2fdcf 100644
+--- a/common/place/placer_heap.cc
++++ b/common/place/placer_heap.cc
+@@ -178,7 +178,11 @@ class HeAPPlacer
+         auto startt = std::chrono::high_resolution_clock::now();
+ 
+         std::unique_lock<Context> lock{*ctx};
++        // Marker for tools/ae350_ddr3_sweep.sh: it refuses a reuse run on a
++        // nextpnr that lacks normalise_clusters(), which would throw.
++        log_info("placement reuse support: cluster normalisation active\n");
+         place_constraints();
++        normalise_clusters();
+         build_fast_bels();
+         alloc_control_sets();
+         seed_placement();
+@@ -505,6 +509,64 @@ class HeAPPlacer
+         ctx->yield();
+     }
+ 
++    // Placement reuse (tools/reuse_place.py): a netlist loaded with most of
++    // its cells pre-bound can bind only part of a cluster, because the
++    // bindings come from a design whose clusters may have been packed
++    // differently.  The placer places a cluster as a whole from its root, so
++    // a bound root with free children leaves those children in neither
++    // place_cells nor cell_locs and placement fails outright, while a free
++    // root with bound children cannot move them.  Make every cluster either
++    // wholly bound or wholly free before anything reads it.
++    void normalise_clusters()
++    {
++        int partial = 0, filled = 0, released = 0;
++        for (auto &cl : cluster2cells) {
++            CellInfo *root = ctx->getClusterRootCell(cl.first);
++            bool any_bound = false, all_bound = true;
++            for (auto *cell : cl.second) {
++                if (cell->bel != BelId())
++                    any_bound = true;
++                else
++                    all_bound = false;
++            }
++            if (!any_bound || all_bound)
++                continue;
++            partial++;
++            if (root->bel != BelId()) {
++                std::vector<std::pair<CellInfo *, BelId>> placement;
++                bool ok = ctx->getClusterPlacement(cl.first, root->bel, placement);
++                if (ok) {
++                    for (auto &p : placement) {
++                        if (p.first->bel == BelId() && p.second != BelId() && !ctx->checkBelAvail(p.second)) {
++                            ok = false;
++                            break;
++                        }
++                    }
++                }
++                if (ok) {
++                    for (auto &p : placement) {
++                        if (p.first->bel == BelId() && p.second != BelId()) {
++                            ctx->bindBel(p.second, p.first, STRENGTH_USER);
++                            filled++;
++                        }
++                    }
++                    continue;
++                }
++                log_info("cluster %s: its bound root at %s cannot host the rest, releasing it\n",
++                         cl.first.c_str(ctx), ctx->nameOfBel(root->bel));
++            }
++            for (auto *cell : cl.second) {
++                if (cell->bel != BelId()) {
++                    ctx->unbindBel(cell->bel);
++                    released++;
++                }
++            }
++        }
++        if (partial)
++            log_info("clusters: %d partially bound, %d members bound beside their root, %d released\n", partial,
++                     filled, released);
++    }
++
+     void build_fast_bels()
+     {
+         for (auto bel : ctx->getBels()) {
+@@ -1007,12 +1069,22 @@ class HeAPPlacer
+             NetInfo *ni = net.second.get();
+             if (ni->driver.cell == nullptr)
+                 continue;
+-            CellLocation &drvloc = cell_locs.at(ni->driver.cell->name);
++            // A cell may only lack a location if it was never placed; fail
++            // with its name rather than an out-of-range exception.
++            auto drv_it = cell_locs.find(ni->driver.cell->name);
++            if (drv_it == cell_locs.end())
++                log_error("Cell %s (driver of net %s) has no placement\n", ctx->nameOf(ni->driver.cell),
++                          ctx->nameOf(ni));
++            CellLocation &drvloc = drv_it->second;
+             if (drvloc.global)
+                 continue;
+             int xmin = drvloc.x, xmax = drvloc.x, ymin = drvloc.y, ymax = drvloc.y;
+             for (auto &user : ni->users) {
+-                CellLocation &usrloc = cell_locs.at(user.cell->name);
++                auto usr_it = cell_locs.find(user.cell->name);
++                if (usr_it == cell_locs.end())
++                    log_error("Cell %s (user of net %s) has no placement\n", ctx->nameOf(user.cell),
++                              ctx->nameOf(ni));
++                CellLocation &usrloc = usr_it->second;
+                 xmin = std::min(xmin, usrloc.x);
+                 xmax = std::max(xmax, usrloc.x);
+                 ymin = std::min(ymin, usrloc.y);
