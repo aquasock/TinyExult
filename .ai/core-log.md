@@ -340,3 +340,41 @@ Write the SDL2 audio driver so Exult's own mixer feeds the FIFO, then turn audio
 - User Test: PASS
 
 ---
+
+## 9 COMMIT Unreleased 2026-11-29T20:37:51-07:00
+
+#### Coming From:
+
+Unreleased 03b18d3
+
+#### Purpose:
+
+Carry Exult's own mixer to the audio FIFO through SDL so the game makes sound, not just a test tone.
+
+#### Outcome:
+
+Exult plays its music and sound effects through HDMI. `firmware/sdl/SDL_tinyvcmciaudio.c` is a new SDL backend, registered in `SDL_audio.c` by `sdl2-tinyvcmi-audio-bootstrap.patch` the way the video driver is registered in `SDL_video.c`, and it sets `ProvidesOwnCallbackThread`: this SDL is built with `SDL_THREADS_DISABLED`, so `SDL_CreateThread` fails and a normal backend cannot open, and the driver instead runs SDL's callback loop on a pthread from the runtime's cooperative layer. It converts nothing itself, so SDL's own resampler takes 22050 Hz material to the unit's 48,828 Hz. Three faults stood between it and sound, each found on the board and each instructive. The bootstrap's `demand_only` flag was set, which makes SDL use a backend only when a program names it, so `SDL_Init(SDL_INIT_AUDIO)` answered `No available audio device`; `demand_only` is `SDL_FALSE` now. `OpenDevice` enabled the unit before the thread existed, so its real-time drain counted seven underruns in the ten seconds of startup before the first buffer was written, and a first build that polled the FIFO every 1000 us made no difference to that count, which is what ruled the poll interval out; the unit is enabled in `PlayDevice` with the first buffer already written. With both fixed the tone was clean -- `firmware/apps/sdl_audio_test` reported 478 callbacks in ten seconds at the negotiated 48,828 Hz with `UNDER=0` and `DROPS=0` -- but Exult was still silent, and the cause was that `SDL_Delay` in `firmware/sdl/SDL_systimer_tinyvcmi.c` spun on the cycle counter, so Exult's frame limiter (`exult.cc`'s `SDL_Delay(10 - ...)`) held the A25 and the audio thread was never scheduled at all, there being no preemption (AE350-005); `SDL_Delay` now calls `tv_thread_yield` weakly while it waits, so SDL still links into a program without the thread layer, and the driver's own pthread references are weak for the same reason, with `OpenDevice` failing cleanly rather than the link failing. Exult now reports `Audio opened using format: 48828 Hz 2 Channels`, `Digital music : /card/exult/data/music` and `OGG Vorbis Digital Music: Enabled`, and the operator heard the game's audio after loading a save. `firmware/apps/exult/main.cpp` enables audio at a 22050 Hz mixer rate with effects and Ogg digital music; the packs were already staged on the card by entry 8. `AUDIO-003` was added to the reference and `THIRD_PARTY.md` now lists the driver and the new patch. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing, 137 unique record IDs and every record in the fast index, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 9 of 100 entries.
+
+#### Next Steps:
+
+Measure what audio costs the A25 in play with `PROFILE_HZ=1`, since decoding Ogg and mixing now share the loop with drawing and the frame rate is the question: the mixer runs on its own thread only between the game loop's yields, so a long frame delay shows as `UNDER` growing in the audio unit's register, and `firmware/apps/sdl_audio_test` is the isolated control. The SFX pack is the Roland one (`sqsfxbg.flx`); the Sound Blaster packs are on the card too if it sounds wrong. Entry 6 to 8's open items stand: the video RAMs' falling-edge writes (VIDEO-005), start-up's 45 s of card reads, the `TANG_RACE=1` control, double-buffering the 8-bit page, the once-seen edge shimmer, the absent I2S pin constraints, and the user's decisions on carrying these findings back to TinyVCMI and TinyNES.
+
+#### Files Modified:
+
+- THIRD_PARTY.md
+- firmware/apps/exult/main.cpp
+- firmware/apps/sdl_audio_test/Makefile
+- firmware/apps/sdl_audio_test/main.c
+- firmware/sdl/SDL_config_tinyvcmi.h
+- firmware/sdl/SDL_systimer_tinyvcmi.c
+- firmware/sdl/SDL_tinyvcmciaudio.c
+- firmware/sdl/sdl2-tinyvcmi-audio-bootstrap.patch
+- tools/build_sdl2.sh
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

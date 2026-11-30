@@ -80,9 +80,12 @@
    SDL_TIMERS_DISABLED leaves SDL_TimerInit a no-op; the clock itself comes
    from firmware/sdl/SDL_systimer_tinyvcmi.c. */
 #define SDL_TIMERS_DISABLED 1
-/* No audio yet: audio is deferred in the port plan, and SDL_audio.c
-   only compiles without a driver. */
-#define SDL_AUDIO_DISABLED 1
+/* Audio: the AE350's own FIFO (firmware/sdl/SDL_tinyvcmciaudio.c), which
+   the HDMI transmitter carries in its data islands.  SDL's thread layer
+   stays disabled: the driver runs the callback on its own runtime pthread
+   and says so with ProvidesOwnCallbackThread, so nothing here creates an
+   SDL thread. */
+#define SDL_AUDIO_DRIVER_TINYVCMI 1
 #define SDL_JOYSTICK_DISABLED 1
 #define SDL_HAPTIC_DISABLED 1
 #define SDL_SENSOR_DISABLED 1

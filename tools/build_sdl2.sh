@@ -70,6 +70,11 @@ sdl=SDL2-$ver
      echo "$sdl has an old spinlock patch; delete $out/$sdl" >&2
      exit 1
  fi
+ # The audio driver is registered in SDL_audio.c's bootstrap table the same
+ # way the video driver is in SDL_video.c's.
+ apply_once "$root/firmware/sdl/sdl2-tinyvcmi-audio-bootstrap.patch" \
+            'TINYVCMI_audio_bootstrap' \
+            src/audio/SDL_audio.c
  apply_once "$root/firmware/sdl/sdl2-riscv-atomics.patch" \
             '"1: lw      %2, 0(%3)' src/atomic/SDL_spinlock.c
  apply_once "$root/firmware/sdl/sdl2-baremetal-dynapi.patch" \
@@ -120,9 +125,10 @@ for f in $srcs; do
     fi
 done
 
-# The two TinyVCMI drivers, so a broken port is caught here rather than at a
+# The TinyVCMI drivers, so a broken port is caught here rather than at a
 # program's link.
-for f in $port/SDL_tinyvcmivideo.c $port/SDL_systimer_tinyvcmi.c; do
+for f in $port/SDL_tinyvcmivideo.c $port/SDL_systimer_tinyvcmi.c \
+         $port/SDL_tinyvcmciaudio.c; do
     o=obj/port_$(basename "$f" .c).o
     if ! $cc $arch $cflags_trace $defs $inc -I"$root/firmware/include" -I"$root/firmware/rt/include" -w \
             -c -o "$o" "$f" 2>"logs/$(basename "$f").log"; then

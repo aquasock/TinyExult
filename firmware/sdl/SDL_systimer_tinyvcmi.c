@@ -53,6 +53,12 @@ Uint64 SDL_GetPerformanceFrequency(void)
     return (Uint64)TV_CORE_HZ;
 }
 
+/* The runtime's cooperative scheduler (firmware/rt/pthread.c), when the
+ * program links it.  Weak, so SDL still links into a program that has no
+ * threads: there the spin below is all there is to do, and nothing else can
+ * be waiting. */
+extern void tv_thread_yield(void) __attribute__((weak));
+
 void SDL_Delay(Uint32 ms)
 {
     uint64_t until;
@@ -63,7 +69,14 @@ void SDL_Delay(Uint32 ms)
     /* on the cycle counter itself, with no divide each pass */
     until = tv_cycles64() + (uint64_t)ms * (TV_CORE_HZ / 1000u);
     while (tv_cycles64() < until) {
-        /* spin: no interrupts to sleep on */
+        /* No interrupt to sleep on, so this is a wait on the cycle counter.
+         * Where the runtime's scheduler is linked it must yield: nothing
+         * preempts the A25 (AE350-005), so a program that spins here starves
+         * every other thread -- which is what kept Exult silent, its frame
+         * limiter calling SDL_Delay while the audio thread waited to be
+         * scheduled at all. */
+        if (tv_thread_yield)
+            tv_thread_yield();
     }
 }
 

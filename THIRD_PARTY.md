@@ -142,8 +142,11 @@ its releases.
 
 ## SDL2 drivers written for this project
 
-`firmware/sdl/SDL_tinyvcmivideo.c`, `SDL_tinyvcmivideo.h` and
-`SDL_systimer_tinyvcmi.c` implement SDL's platform interfaces for the AE350.
+`firmware/sdl/SDL_tinyvcmivideo.c`, `SDL_tinyvcmivideo.h`,
+`SDL_tinyvcmciaudio.c` and `SDL_systimer_tinyvcmi.c` implement SDL's platform
+interfaces for the AE350.  The audio driver is registered in SDL's
+`SDL_audio.c` by `sdl2-tinyvcmi-audio-bootstrap.patch`, the same arrangement
+the video driver's `sdl2-tinyvcmi-bootstrap.patch` makes.
 `firmware/sdl/SDL_trace_tinyvcmi.c` is a GCC `-finstrument-functions` hook
 linked only into the diagnostic build that `SDL_TRACE=1 tools/build_sdl2.sh`
 makes.
@@ -152,7 +155,9 @@ released under the zlib licence so that they can be compiled as part of SDL;
 they are not derived from any SDL driver's source.
 
 `firmware/sdl/SDL_config_tinyvcmi.h` and `SDL_config.h` configure SDL for
-`rv32imac` bare metal. `SDL_config_minimal.h` in SDL's own tree was read as a
+`rv32imac` bare metal, with the audio driver (`SDL_AUDIO_DRIVER_TINYVCMI`)
+selected and SDL's own thread layer left out (the audio driver runs the
+callback on the runtime's pthreads instead, AUDIO-003). `SDL_config_minimal.h` in SDL's own tree was read as a
 starting point for which `HAVE_*` macros matter; the file is otherwise this
 project's.
 
