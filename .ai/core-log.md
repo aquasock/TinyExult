@@ -378,3 +378,35 @@ Measure what audio costs the A25 in play with `PROFILE_HZ=1`, since decoding Ogg
 - User Test: PASS
 
 ---
+
+## 10 COMMIT Unreleased 2026-11-29T22:38:32-07:00
+
+#### Coming From:
+
+Unreleased f6f5868
+
+#### Purpose:
+
+Stop the clicks heard under Exult's speech, and find whether they were the audio FIFO running dry.
+
+#### Outcome:
+
+The clicks were the audio FIFO running dry, and the FIFO is now 8192 sample pairs instead of 2048. Nothing preempts the A25 (AE350-005), so the audio thread runs only when the main thread waits, and in this port that wait is the one `sched_yield` in the video driver's present: the FIFO is refilled exactly once per presented frame. A frame that outlasts the FIFO drains it before the next refill, and the intro's plasma-and-speech frames outlast 42 ms, which is why the clicks were worst while the Guardian spoke and why music alone played clean. `i2s_out` is now instantiated with `DEPTH_BITS 13` in `ae350_sys.sv`, 168 ms of audio for about 32 KiB of block RAM, chosen at the instantiation so `i2s_out.sv` stays TinyNES's file unchanged. Two things went wrong in reaching that, both worth carrying forward. The first test of the deeper bitstream clicked exactly as before, and the cause was a stale program: `TV_AUDIO_DEPTH` had been changed to 8192 but Exult had not been rebuilt, so its driver kept refilling to a 2048 ceiling and stayed at the old effective depth, which looks identical to a failed fix; the FIFO level made it visible, 1908 to 2036 under the stale program and 8057 median under the rebuilt one. The second was a wrong diagnosis on the way there: the unit's underrun register climbs into the tens of thousands and was read as starvation twice, but it is cleared by the flush that every `SDL_OpenAudioDevice` performs and Exult reopens its mixer several times a run, and its level is sampled after the refill. A click counter in the driver, counting steps between neighbouring samples larger than a quarter of full scale, settled it: zero such steps under the deeper FIFO and clean speech to the operator's ear; it and the underrun reporting were removed once the cause was known, leaving `SDL_tinyvcmciaudio.c` as entry 9 committed it. Speech had also been disabled in entry 9's configuration, so the Guardian's voice had never played at all; it is enabled now. The twelve seeds of `build/ae350/x6` all closed timing, `pclk` 101.6 to 125.9 MHz and `pix_clk` 97.2 to 117.5 MHz, but the deeper FIFO moved placement and no seed now has zero video block RAM hold violations, where x4 had one at zero: seed 12 has the fewest at one, seed 8 two, and seeds 9 and 11 three each. The operator saw one-pixel glitches on the deployed `build/ae350/x5` seed 9, which has three (VIDEO-005's race, as expected), so the picture is open and seed 12 is the candidate to load next. `AUDIO-001`'s depth figures were revised, `VIDEO-006` gained the x6 placement result, and `AUDIO-004` was added. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing, 137 unique record IDs and every record in the fast index, and checked this entry's six sections, ordering, prose, Status values, numbering and the active log's 10 of 100 entries.
+
+#### Next Steps:
+
+Load `build/ae350/x6/s12/ctrl.bin` (SHA-256 `0cf2f698aa96deee0ab298391f96613bcfb9ab74853647305e41c0a917191536`) on the board: upload it to `/root/cores/console138k/tinyexult.bin`, `tools/tang_up.sh tinyexult.bin` and confirm DDR3 training reaches `lanes locked 1111` with error 0, since a seed that trains badly shows here and not in the sweep (x4's cleanest seed, seed 2, failed lane 3 entirely). Then accept the picture only if `tools/vid8_check.py` finds no one-pixel fault at both scales, the gate entry 6 set, and judge the audio by ear with Exult's speech; the firmware must be rebuilt if the FIFO depth changes again (`TV_AUDIO_DEPTH` must match `DEPTH_BITS`) or it silently refills to the old ceiling. The driver's temporary underrun and click diagnostics were removed, so if clicks return the first step is to reinstate that counter. Entry 6 to 9's open items stand: the video RAMs' falling-edge writes (VIDEO-005), which would remove the seed lottery rather than only choosing a better seed, start-up's 45 s of card reads, the `TANG_RACE=1` control, double-buffering the 8-bit page, the once-seen edge shimmer, the absent I2S pin constraints, the up-to-168 ms audio latency, and the user's decisions on carrying these findings back to TinyVCMI and TinyNES.
+
+#### Files Modified:
+
+- firmware/apps/exult/main.cpp
+- firmware/include/tinyvcmi.h
+- fpga/ae350_ddr3/ae350_sys.sv
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: FAIL
+
+---

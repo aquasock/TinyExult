@@ -65,7 +65,7 @@ static const char config_text[] =
 	" <audio>\n"
 	"  <enabled>yes</enabled>\n"
 	"  <sample_rate>22050</sample_rate>\n"
-	"  <speech><enabled>no</enabled></speech>\n"
+	"  <speech><enabled>yes</enabled></speech>\n"
 	"  <effects><enabled>yes</enabled></effects>\n"
 	"  <midi>\n"
 	"   <enabled>yes</enabled>\n"

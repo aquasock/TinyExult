@@ -293,7 +293,14 @@ module ae350_sys #(
         .late(vid_late)
     );
 
-    i2s_out sound (
+    // DEPTH_BITS 13 is 8192 sample pairs, 168 ms at 48,828.125 Hz, against
+    // TinyNES's 11 (2048 pairs, 42 ms).  Its FIFO holds the only cushion a
+    // program gets: nothing preempts the A25 (AE350-005), so the audio thread
+    // refills once per presented frame, and a frame -- Exult's intro with
+    // plasma and speech draws in well over 42 ms -- outlasts a 42 ms FIFO and
+    // runs it dry every frame, which is heard as a click.  Passed here rather
+    // than in i2s_out.sv so that file stays TinyNES's, unchanged.
+    i2s_out #(.DEPTH_BITS(13)) sound (
         .clk(bus_clk),
         .resetn(resetn),
         .haddr(exts_addr[11:0]),

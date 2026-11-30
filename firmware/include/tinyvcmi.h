@@ -88,9 +88,9 @@
 #define TV_AUDIO_ID_VALUE 0x544e4131u /* "TNA1" */
 #define TV_AUDIO_ENABLE   0x1u
 #define TV_AUDIO_FLUSH    0x2u
-#define TV_AUDIO_LEVEL(s) ((s) & 0xfffu)
+#define TV_AUDIO_LEVEL(s) ((s) & 0x3fffu) /* 14 bits: depth is 8192 pairs */
 #define TV_AUDIO_UNDERRUNS(s) ((s) >> 16)
-#define TV_AUDIO_DEPTH    2048u
+#define TV_AUDIO_DEPTH    8192u /* 168 ms at TV_AUDIO_RATE_HZ */
 #define TV_AUDIO_RATE_HZ  48828u /* 75000000 / 1536, not a nominal 48 kHz */
 #define TV_AUDIO_RATE_NUM 75000000u
 #define TV_AUDIO_RATE_DEN 1536u
