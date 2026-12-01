@@ -652,3 +652,34 @@ The same treatment is wanted for the rest of the game menu, one menu per cycle: 
 - User Test: PASS
 
 ---
+
+## 18 COMMIT Unreleased 2026-11-30T19:43:09-07:00
+
+#### Coming From:
+
+Unreleased 8d0a830
+
+#### Purpose:
+
+Trim Exult's Audio Options to what this port honours, after the operator found the menu worth keeping rather than removing.
+
+#### Outcome:
+
+Audio Options keeps every useful control and loses the ones that cannot work, which the operator confirmed by ear and eye on the board. Pinning the sample rate was the change that mattered, and doing it exposed a defect the entry caught in its own first attempt: the port's configuration set `sample_rate` to 22050, not the 44100 assumed when the menu was first trimmed, so the menu would have displayed 48000 while the game actually ran at 22050 until somebody pressed Apply — a menu misreporting the state it exists to report. `firmware/apps/exult/main.cpp` now writes `<sample_rate>48000</sample_rate>`, and the value was confirmed present in the built ELF by reading its strings rather than trusting the text size, which did not move because the two numbers are the same length. The rate is 48000 because the audio unit runs at 48,828.125 Hz fixed (AUDIO-001), so every value the menu used to offer was a resample ratio rather than a device rate; 11025 was the hazard, since it would have had SDL upsample 4.4 times through the same un-preempted core that draws the game (AUDIO-004), and 48000 is both nearest and cheapest. In `gumps/AudioOptions_gump.cc` the rate list is now the single entry "48000" and the index mapping in `load_settings` is rewritten to match it, since `save_settings` writes `sample_rates[sample_rate]` and the index and the value must agree; the midi driver row is not built and its label is not painted, though the driver index and its settings still run so the rest of the gump's state stays consistent. The `conversion` row needed nothing: `ENABLE_MIDISFX` is not defined for this port, so it was already compiled out. Everything else the gump offers — the volume mixer, music, SFX with its pack list, speech, looping, speaker type — is honoured and was left alone. Two process faults were made and corrected here and are worth carrying: the first build was wasted because the working tree was edited without regenerating the patch, and `tools/build_exult.sh` resets the checkout to the pin, so the edits vanished and the build came out byte-identical, which the unchanged text size revealed; and the second was the 22050/44100 rate above. The final `exult.elf`, SHA-256 `adbea9b4094553ae...`, has 4,060,779 bytes of text, and the operator ran it on the promoted image `ae2990a6...95414f6c` after a cold cycle and reported it perfect. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing and all 142 record IDs unique, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 18 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+The game menu audit continues one menu per cycle: Game Display, Game Engine and Game Input remain, and all three carry settings the port honours, so they are worth a survey for individual rows rather than wholesale removal. The binutils shim in `firmware/rt/rt.mk` is still a workaround, and `tools/build_toolchain_threads.sh` still configures GCC against paths that no longer exist, so a future rebuild of the threaded toolchain would inherit the same fault. Entries 6 to 11's open items stand: start-up's card reads, the `TANG_RACE=1` control, the absent I2S pin constraints, the up-to-168 ms audio latency, and the operator's decisions on carrying findings back to TinyVCMI and TinyNES; the pixel clock's database work is parked by the operator's decision.
+
+#### Files Modified:
+
+- firmware/apps/exult/main.cpp
+- firmware/exult/exult-1.12.1-ae350.patch
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

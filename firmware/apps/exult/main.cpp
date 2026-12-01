@@ -64,7 +64,10 @@ static const char config_text[] =
 	" </disk>\n"
 	" <audio>\n"
 	"  <enabled>yes</enabled>\n"
-	"  <sample_rate>22050</sample_rate>\n"
+	// 48000, the nearest value Exult offers to the audio unit's own
+	// 48,828.125 Hz (TV_AUDIO_RATE_HZ): anything else is a larger resample
+	// ratio through the same core that draws the game (core-log entry 18).
+	"  <sample_rate>48000</sample_rate>\n"
 	"  <speech><enabled>yes</enabled></speech>\n"
 	"  <effects><enabled>yes</enabled></effects>\n"
 	"  <midi>\n"
