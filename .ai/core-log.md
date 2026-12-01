@@ -591,3 +591,33 @@ None.
 - User Test: PASS
 
 ---
+
+## 16 COMMIT Unreleased 2026-11-30T18:57:34-07:00
+
+#### Coming From:
+
+Unreleased 1c8448d
+
+#### Purpose:
+
+Put the pixel clock on the global network to end the placement lottery TOOL-084 records, by fixing the device database as the operator chose.
+
+#### Outcome:
+
+The pixel clock is still on general routing: every route to a global clock was tried and each is blocked by a measured reason, so no image was built and the tree is as it was. The database route came first and found the defect precisely. A clock-plane wire exists at every PLL site and every site's CLKOUT0 reaches its own wire, but only two of the eight have pips onward: `X177Y27/TRPLL0CLK0` (cpu_pll, PLL_R[0]) and `X1Y27/TLPLL0CLK0` (ddr_pll, PLL_L[0]) each reach `X93Y54/SPINE8..13` through the central mux, while `X177Y81/TRPLL0CLK0` (hdmi_pll, PLL_R[3]) has none, which is the 1516 `Failed to route` lines behind TOOL-075. Apicula's `_gw5a_pll_clk_wires` names only slots 0 and 4, and its own fuzz note in `shapes/clocking_pll_bottom.py` says why the rest are absent: a non-bridge site's spine rows, driven by the vendor through a logic-to-clock gate, "the database dropped every such row". Recovering them is not a filter change, because the source rows are not in the vendor's clock-mux data for those tile types; it needs an oracle build per site through the Gowin IDE to read back what the vendor actually routes, which is the fuzz harness's work and is scoped for its own cycle rather than attempted here. The CLKDIV route the generator's own comment had already rejected was confirmed: TOOL-074 and the comment at `tools/ddr3_write.py` record that the fork lets a CLKDIV clock into the centre mux at one point only, and `pclk` holds it. A third route was tried and failed, and it is the useful new finding: the pixel clock was driven through a `BUFG`, since nextpnr's Gowin arch has 48 BUFG bels and `core.rx.clk` already routes through one. GW5A's Gowin cell library has no `BUFG` (only gw1n and gw2a do) and nextpnr's packer inserts one only for an IO-driven clock, skipping a clock source, so the RTL asks for one through a `(* blackbox *)` declaration. That built, and made the design worse rather than better: `pclk` lost its global routing entirely, only `bus_clk` and `mclk` still routing globally, and `pix_clk5` was left with 4552 unrouted arcs, the first of them to the TMDS serializer's `FCLK`, so nextpnr refused the seed. The global clock network is therefore scarce in a way that reuse and demotion do not relieve: routing blocks it further, not just reorders it, and `NPNR_GOWIN_CLK_LAST=core_clk,mclk` changed nothing. The generator change was reverted and `tools/ddr3_write.py --check` passes with a clean tree. TOOL-075 was revised with the plane-wire pip counts, the slot-0-and-4 limit, the dropped-row explanation and the BUFG result. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing and all 142 record IDs unique, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 16 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+The pixel clock's global route needs the vendor's clock-mux rows for the six PLL sites that lack them, which is a toolchain cycle of its own: for each site, build an oracle design on the Gowin IDE with an output on that site clocking fabric, read back which spine and source the vendor routes, and add the row to Apicula's tables the way `_gw5a_pll_clk_wires` was extended for `PLL_L[0]` CLKOUT2 on 2026-10-31. That work is offline and does not touch this repository's RTL, and it benefits every Tiny project. Until then the standing practice holds: sweep eight seeds with `REUSE_FROM`, screen them through `tools/board_gate.sh`, and deploy one that passes, which costs about forty minutes per RTL change rather than a rebuild-and-pray. Entries 6 to 11's open items stand, with double-buffering closed by the operator's decision that the picture is perfect: start-up's card reads, the `TANG_RACE=1` control, the absent I2S pin constraints, the up-to-168 ms audio latency, and the operator's decisions on carrying these findings back to TinyVCMI and TinyNES.
+
+#### Files Modified:
+
+None.
+
+#### Status:
+
+- Build: N/A
+- Deployment: N/A
+- User Test: N/A
+
+---
