@@ -561,3 +561,33 @@ Five further repositories are broken by the same deletion and are not yet repair
 - User Test: N/A
 
 ---
+
+## 15 COMMIT Unreleased 2026-11-30T17:50:04-07:00
+
+#### Coming From:
+
+Unreleased 6f09108
+
+#### Purpose:
+
+Play the reuse-placed image on the board and, if it passed, promote it to the card's default, which entry 12 left as the operator's decision.
+
+#### Outcome:
+
+The reuse-placed image is the card's `tinyexult.bin` and the operator found it perfect, closing the two items entries 11 and 12 left open: the new-game intro with the Guardian's speech had never been exercised on this image, and the gate-passed image had not been promoted. The board was cold-cycled over the relay (`Desktop/reboot_in 2_wire.py`, three steps acknowledged, console back), `build/ae350/x12` seed 9, `ctrl.bin` `ae2990a6...95414f6c`, was put to `/root/cores/console138k/tinyexult-reuse9.bin` and read back by SHA-256, `tools/tang_up.sh` trained it clean at `error 0`, lanes `1111`, 422 trials with write alignment `d 1 b 2` and rotations `[0,0,0,0]`, and `tools/tang_ae350run.py` resumed the newest save, `exult00bg.sav`. The operator listened to the whole intro — the Guardian's voice clear with no pops, the case the audio gate cannot cover because it proves only a steady tone — then resumed a game and played, reporting video and audio perfect. One operational fault was found and is worth carrying: the TinyTang console stops answering while a program holds the link, so the first attempt to write the card while Exult ran timed out on `tangput: ready for` with an empty buffer rather than failing visibly, and the promotion has to happen before a program is started, or after a board cycle. The promotion followed on a second cold cycle: the old image was preserved as `/root/cores/console138k/tinyexult_prev.bin`, `b71dd583...980806`, then `tinyexult.bin` was overwritten with the new one and read back verified, and `tools/tang_up.sh tinyexult.bin` trained the promoted default clean at `error 0`, lanes `1111`. VIDEO-007's index line and verification were revised to name the new card image, the old one's hash and where it is kept. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing and all 142 record IDs unique, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 15 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+Reuse is now proven on the board through a full play session, so the next RTL change can use it: the pixel clock's global route (TOOL-084), which is what would end the placement lottery that TOOL-085 records reuse only partly sidesteps. Start with the chipdb and Apicula question of which PLL sites and outputs have a clock-plane wire, then prototype placement reuse of the last good seed to shorten the sweep, which entry 12's tools already support through `REUSE_FROM`. Entries 6 to 11's open items stand: start-up's card reads, the `TANG_RACE=1` control, double-buffering the 8-bit page, the absent I2S pin constraints, the up-to-168 ms audio latency, and the operator's decisions on carrying these findings back to TinyVCMI and TinyNES. Sweeps run eight seeds by the operator's direction.
+
+#### Files Modified:
+
+None.
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---
