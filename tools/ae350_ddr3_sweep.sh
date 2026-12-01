@@ -8,6 +8,12 @@
 #
 #   ae350_ddr3_sweep.sh OUT_DIR SEED...
 #
+# Eight seeds, not twelve: that is the operator's standing direction for this
+# project, and it is cheap now that REUSE_FROM makes a seed five minutes rather
+# than thirty (TOOL-085).  Screen the eight through tools/board_gate.sh and
+# deploy one that passes.  Go beyond eight only when all eight fail and the
+# operator asks, or when a specific seed is being rechecked.
+#
 # Synthesis and placement are tools/ddr3_ctrl_sweep.sh's (delay-driven
 # abc9, --placer-heap-beta 0.7, the patched chipdb of tools/nextpnr_arcs.sh
 # as $NEXTPNR_HIMBAECHEL).  The A25's bus clock must reach the AE350 through
