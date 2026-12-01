@@ -60,7 +60,20 @@ RT_MARCH  ?= rv32imfdc_zicsr_zifencei
 else
 RT_MARCH  ?= rv32imc_zicsr_zifencei
 endif
-ARCHFLAGS := -march=$(RT_MARCH) -mabi=ilp32
+# The threaded GCC (build/toolchain/gcc-posix) was configured with --with-as and
+# --with-ld naming an absolute path under the old xpack install, and that
+# directory is gone after the toolchain moved to Tang-Build/toolchain.  GCC then
+# falls back to searching PATH for a bare "as" and finds the host x86 assembler,
+# which fails with "invalid -march= option".  It ships no binutils of its own,
+# and the xpack ones are named with the target prefix, so a directory holding
+# bare `as` and `ld` symlinks lets -B point GCC at them.  The shim is generated
+# here rather than committed: it is two symlinks to $(RISCV_BIN).
+BINUTILS_SHIM := $(BUILD)/.binutils
+RT_TARGET     := riscv-none-elf
+$(shell mkdir -p "$(BINUTILS_SHIM)" && \
+        ln -sf "$(RISCV_BIN)/$(RT_TARGET)-as" "$(BINUTILS_SHIM)/as" && \
+        ln -sf "$(RISCV_BIN)/$(RT_TARGET)-ld" "$(BINUTILS_SHIM)/ld")
+ARCHFLAGS := -march=$(RT_MARCH) -mabi=ilp32 -B$(BINUTILS_SHIM)/
 CPPFLAGS  += -I$(RT_DIR)/include -I$(ROOT)/firmware/include -I$(ROOT)/firmware/common -MMD -MP
 COMMON    := $(ARCHFLAGS) $(OPT) -g -ffunction-sections -fdata-sections \
              -Wall -Wextra -Werror

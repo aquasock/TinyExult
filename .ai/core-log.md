@@ -621,3 +621,34 @@ None.
 - User Test: N/A
 
 ---
+
+## 17 COMMIT Unreleased 2026-11-30T19:19:38-07:00
+
+#### Coming From:
+
+Unreleased 5e9fabd
+
+#### Purpose:
+
+Remove Exult's Video Options from the game menu, which the operator asked for after finding that none of it applies to this port and one of its settings breaks the picture.
+
+#### Outcome:
+
+Video Options is no longer offered, which the operator confirmed on the board, and the survey behind it found the menu was not merely useless but hazardous. The HDMI mode is fixed at 1280x720 by the fabric and the SDL driver refuses any other window size outright (`SDL_tinyvcmivideo.c`, `CreateWindowFramebuffer`); only one display mode exists; HighDPI is meaningless on bare metal; the scaler, fill quality, fill mode and AR correction all belong to the 32-bit scaling path that the 8-bit video mode bypasses (`firmware/apps/exult/video8.cpp`); and Game Area offers 320x200, which `tinyexult_show8` does not accept — it takes only 320x180 or 640x360 — so choosing it silently drops the port to the 32-bit path at the measured 4 fps of EXULT-003, with nothing on screen to explain why. The change is one `#ifndef TINYEXULT` around the button's construction in `gumps/Gamemenu_gump.cc`, matching the file's own existing idiom for entries a platform cannot use, and it lives in the patch rather than the checkout so `tools/build_exult.sh`'s reset to the pin keeps it; the patch was regenerated from the working tree with its header preserved and applies cleanly to a fresh `cacb4f5`, checked with `git apply --check` after resetting. The build then failed before it could be tested, for an unrelated reason worth recording: `tools/build_toolchain_threads.sh` configures the threaded GCC with `--with-as` and `--with-ld` naming paths under the old `/home/vash` xpack install, so after the toolchain moved to `Tang-Build/toolchain` GCC searched `PATH` for a bare `as`, found the host x86 assembler at `/usr/bin/as`, and reported `invalid -march= option: rv32imfdc_zicsr_zifencei`, blaming the architecture rather than the assembler. `COMPILER_PATH` did not help because GCC looks for exactly the name it was configured with; `-B` pointing at a directory holding bare `as` and `ld` symlinks does, and covers both assembly and linking, so `firmware/rt/rt.mk` now generates that shim under `build/` from `$(RISCV_BIN)` and adds `-B` to its arch flags — a per-build shim rather than a rebuild of GCC, which would have cost a long compile for the same result. The rebuilt `exult.elf`, SHA-256 `a7811065d363d357...`, has 4,062,497 bytes of text against the previous 4,075,413, consistent with removing a menu, and the operator ran it on the promoted image `ae2990a6...95414f6c` after a cold cycle and reported the result good. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, validated the reference with every YAML block parsing and all 142 record IDs unique, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 17 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+The same treatment is wanted for the rest of the game menu, one menu per cycle: Audio Options is the next to survey, since it is the other menu whose controls may not all apply, while Game Display, Game Engine and Game Input carry settings the port does honour. The binutils shim in `firmware/rt/rt.mk` is a workaround, not a repair: `tools/build_toolchain_threads.sh` still configures GCC against a path that no longer exists, so a future rebuild of the threaded toolchain would bake in whatever `$xpack` it finds at that moment, and it should be configured against a stable path or rebuilt where the toolchain lives. Entries 6 to 11's open items stand: start-up's card reads, the `TANG_RACE=1` control, the absent I2S pin constraints, the up-to-168 ms audio latency, and the operator's decisions on carrying findings back to TinyVCMI and TinyNES; the pixel clock's database work is parked by the operator's decision.
+
+#### Files Modified:
+
+- firmware/exult/exult-1.12.1-ae350.patch
+- firmware/rt/rt.mk
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

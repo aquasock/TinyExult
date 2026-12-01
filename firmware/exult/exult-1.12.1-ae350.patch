@@ -15,6 +15,10 @@
 #  - gamewin.cc and gamewin.h: Journey Onward with no gamedat to resume, as
 #    after the AE350 is reloaded, restores the save that <SAVEGAME>/.last
 #    names, the newest, which the runtime writes there (firmware/rt/ramfs.c).
+#  - gumps/Gamemenu_gump.cc: Video Options is not offered.  The HDMI mode is
+#    fixed by the fabric, the 8-bit video mode bypasses Exult's scaler, and its
+#    Game Area list offers 320x200, which this port cannot show and which
+#    silently drops it to the 32-bit path at a measured 4 fps (core-log 17).
 diff --git a/exult.cc b/exult.cc
 index 65e8e07..5efb874 100644
 --- a/exult.cc
@@ -135,6 +139,37 @@ index 5d04625..3a99928 100644
  
  	// Emergency save Creates a new save in the next available index
  	// It preserves the existing GAMEDAT
+diff --git a/gumps/Gamemenu_gump.cc b/gumps/Gamemenu_gump.cc
+index 27db412..e122a95 100644
+--- a/gumps/Gamemenu_gump.cc
++++ b/gumps/Gamemenu_gump.cc
+@@ -48,7 +48,14 @@ static const int rowy[] = {4, 17, 30, 43, 56, 69, 82};
+ static const int colx   = 31;
+ 
+ static const char* loadsavetext = "Load/Save Game";
++#ifndef TINYEXULT
++// The AE350 port hides Video Options entirely: the HDMI mode is fixed at
++// 1280x720 by the fabric, Exult's own scaler is bypassed by the 8-bit video
++// mode (firmware/apps/exult/video8.cpp), and the Game Area list offers
++// 320x200, which the port cannot show and which silently drops it to the
++// 32-bit path at a measured 4 fps.
+ static const char* videoopttext = "Video Options";
++#endif
+ static const char* audioopttext = "Audio Options";
+ static const char* displaytext  = "Game Display";
+ static const char* enginetext   = "Game Engine";
+@@ -69,9 +76,11 @@ Gamemenu_gump::Gamemenu_gump() : Modal_gump(nullptr, -1) {
+ 				this, &Gamemenu_gump::loadsave, loadsavetext, colx, rowy[y++],
+ 				108, 11);
+ 	}
++#ifndef TINYEXULT
+ 	buttons[id_video_options] = std::make_unique<Gamemenu_button>(
+ 			this, &Gamemenu_gump::video_options, videoopttext, colx, rowy[y++],
+ 			108, 11);
++#endif
+ 	buttons[id_audio_options] = std::make_unique<Gamemenu_button>(
+ 			this, &Gamemenu_gump::audio_options, audioopttext, colx, rowy[y++],
+ 			108, 11);
 diff --git a/imagewin/imagewin.cc b/imagewin/imagewin.cc
 index 7286899..3ecc378 100644
 --- a/imagewin/imagewin.cc
