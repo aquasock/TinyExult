@@ -27,19 +27,41 @@ paletted buffer at a low resolution and scales it up, where VCMI drew a
 
 ## Current state
 
-- **Exult v1.12.1 builds for the AE350** (`firmware/apps/exult`, about 4 MB
-  of code) against the runtime, SDL2 and zlib, libogg and libvorbis, with a
-  small patch (`firmware/exult/`), set up to run silent, drawing a 320x180
-  game scaled by 4 to 1280x720.
+- **Playable.** Exult v1.12.1 runs on the A25 with the board's 1 GiB of DDR3
+  as main memory: The Black Gate and Serpent Isle, both with their add-ons,
+  drawn at 640x360 through the 8-bit indexed video mode (the fabric scales
+  and colours it), with music, sound effects and speech on HDMI, read from
+  the card and played with a Bluetooth mouse and keyboard. Saves are written
+  to the card, and Journey Onward resumes the newest one after a reload or a
+  power cycle.
+- Exult's own Video Options menu is not offered, and its audio menu is
+  trimmed to what this port honours; see `firmware/exult/` and the log.
 - The GOG releases of The Black Gate with Forge of Virtue and Serpent Isle
   with The Silver Seed are the game data, on the card under
   `root/media/vcmi/exult`; Exult finds both games and both add-ons.
-- **Not yet playable:** Exult starts on the A25, reads the card and brings up
-  its window, then dies at its first screen clear with its memory
-  overwritten by the clear's colour. The cause is open
-  (`.ai/core-reference.md` EXULT-002); TinyVCMI's open DDR3 read fault is
-  the leading suspect.
+- On the Tang's desktop it has its own entry, TinyExult, which boots straight
+  into the game: no launcher and no console. This needs TinyTang `ffb2468` or
+  later, whose app brings up the DDR3 itself.
 - `.ai/core-log.md` carries the live state and the next steps.
+
+## Release 0.1.0
+
+The first release: Exult playable on the AE350. The assets are the AE350
+image that ran it, in both packings, and the program as the card's
+`root/ae350/tinyexult-play.elf`, all with `SHA256SUMS`:
+
+| File | What it is |
+|---|---|
+| `tinyexult-ae350-v0.1.0.fs` | The image (`pclk` 108.11, `bus_clk` 77.78, `pix_clk` 78.30, `mclk` 798.08, `core.rx.clk` 62.49 MHz, every clock passing) |
+| `tinyexult-ae350-v0.1.0.bin` | The same image in TinyTang's packing, for the card's `cores/console138k` |
+| `tinyexult-play-v0.1.0.elf` | Exult's program, `objcopy --strip-debug` of `exult.elf`, for the card's `ae350` |
+| `SHA256SUMS` | Their digests |
+
+The image is sweep `x12` seed 9, placed from seed 9 of sweep `x8` through
+`tools/reuse_place.py`. It ships with the program because the TinyTang
+desktop entry needs one on the card, and because Exult links nothing this
+repository does not build. **No Ultima VII game data is distributed**; use
+your own copy, laid out as `.ai/core-reference.md` PROT-005 describes.
 
 ## Building and running
 
@@ -54,10 +76,10 @@ paletted buffer at a low resolution and scales it up, where VCMI drew a
   `root/media/vcmi`; `tools/tang_put_tree.py` copies a tree and reads every
   file back.
 - On the board, in 2-wire mode under TinyTang `c448406` or later:
-  `tools/tang_up.sh` loads the AE350 image (`tinyvcmi5.bin` on the card,
-  TinyVCMI v0.2.0's), checks the DDR3 training, hands the DDR3 to the A25 and
-  moves the link to 5 Mbaud; then
+  `tools/tang_up.sh tinyexult.bin` loads the AE350 image, checks the DDR3
+  training, hands the DDR3 to the A25 and moves the link to 5 Mbaud; then
   `tools/tang_ae350run.py build/firmware/apps/exult/exult.elf` runs Exult.
+  Any loaded image works, `tools/tang_up.sh` defaulting to `tinyvcmi5.bin`.
   `make -C firmware/apps/exult EXULT_ARGS=--bg` starts The Black Gate
   directly, and `PROFILE_HZ=1000` turns the sampling profiler on.
 - `tests/host/run.sh` runs the runtime's host tests. The FPGA image's build

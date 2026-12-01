@@ -683,3 +683,34 @@ The game menu audit continues one menu per cycle: Game Display, Game Engine and 
 - User Test: PASS
 
 ---
+
+## 19 VERSION v0.1.0 2026-11-30T20:45:04-07:00
+
+#### Coming From:
+
+Unreleased 122acc3
+
+#### Purpose:
+
+Release TinyExult 0.1.0, Exult playable on the AE350, at the operator's direction, on the terms TinyVCMI's v0.2.0 used because `.ai/core.md`'s Releasing section is still empty.
+
+#### Outcome:
+
+Version 0.1.0 is the first release, the operator's acceptance of entry 15 and the work after it: Exult v1.12.1 runs on the GW5AST-138's hard AE350 with the board's 1 GiB of DDR3 as main memory, draws The Black Gate and Serpent Isle at 640x360 through the fabric's 8-bit indexed video mode, plays music, sound effects and speech on HDMI, reads the game from the card through TinyTang, keeps its saves on the card and resumes the newest one after a reload or a power cycle, and starts from the Tang's own desktop with no launcher and no console. It is the first release under `.ai/core.md`'s Versioning rules, which name 0.1.0 as the first. The release is the annotated git tag `v0.1.0` on the commit carrying this entry, pushed to aquasock/TinyExult, and a GitHub release of the same name whose notes state what is proven, how it is run and its limits, and whose assets are `tinyexult-ae350-v0.1.0.fs` (build/ae350/x12 seed 9's `ctrl.fs`, SHA-256 `9236bf9e3e6d5e8722dedccd68e0fcd2b50d9976e0adef90243b9a676c42ebbf`, 38,274,872 bytes), the same image in TinyTang's packing as `tinyexult-ae350-v0.1.0.bin` (`ae2990a62111ddd4d0cba293ff841dd7e828e7c1b897d8d0c9e18f8d95414f6c`, 4,780,726 bytes, the card's `tinyexult.bin`), Exult's program as `tinyexult-play-v0.1.0.elf` (`4d08607d9d09a30668b50e5cb46e6cb42fcb4b5bf91d0606bf97168bdf058ac7`, 4,893,868 bytes, the card's `root/ae350/tinyexult-play.elf`), and their `SHA256SUMS`. The image is sweep x12 seed 9, placed from x8 seed 9 through `tools/reuse_place.py`, and it closes `pclk` at 108.11, `bus_clk` at 77.78, `pix_clk` at 78.30, `mclk` at 798.08 and `core.rx.clk` at 62.49 MHz with every clock passing and one hold violation; those are nextpnr's final, post-route figures, not the placement estimate an earlier point in the same log prints, which reads as several failures and would mislead anyone quoting it. The program is shipped, unlike VCMI's, because the desktop entry needs one on the card and because Exult links only what this repository builds: the runtime, SDL2 and the three Xiph libraries, whose sources are the pinned tarballs the build scripts fetch. The README's Current state section was wrong in the other direction — it still said **Not yet playable**, with EXULT-002's first-screen-clear failure, which entry 3 had already disproved — and is replaced by what the port does now plus a Release 0.1.0 section; its run instructions named TinyVCMI's `tinyvcmi5.bin` rather than this image. The operator's screenshot of Trinsic on the board is `docs/images/exult-trinsic-v0.1.0.png` (1280x720, SHA-256 `a4a1133272ef18828bb1008c367eb38564c3769ba66f617da5d3342c1953f454`), checked across four captured frames for a stable, untorn picture before it was accepted, and `THIRD_PARTY.md` records that it shows Ultima VII art from the operator's own copy, not covered by this repository's licence. Nothing was rebuilt or loaded for this release beyond what the operator was already playing. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked this entry's six sections, the VERSION header's four fields, prose in Outcome and Next Steps, allowed Status values, and that the active log's 19 of 100 entries are numbered 1 to 19 with `19` the only VERSION.
+
+#### Next Steps:
+
+The pixel clock's global route remains the one finding that would remove a class of failure rather than work around it, and it is parked by the operator's decision: it needs the vendor's clock-mux rows for the six PLL sites that lack them, read one at a time from Gowin IDE oracle builds and added to Apicula's tables. Entry 18's trim of the game menus continues with Game Display, Game Engine and Game Input. Entries 6 to 11's open items stand: start-up's card reads, the `TANG_RACE=1` control, the absent I2S pin constraints, the up-to-168 ms audio latency, and the operator's decisions on carrying findings back to TinyVCMI and TinyNES. Two smaller ones: `tools/tang_up.sh` and TinyTang's `tang_ae350_ddr3_up()` now perform the same DDR3 bring-up in two places and should share one, and the operator may fill `.ai/core.md`'s Releasing section from what v0.1.0 did.
+
+#### Files Modified:
+
+- README.md
+- THIRD_PARTY.md
+
+#### Status:
+
+- Build: PASS
+- Deployment: PASS
+- User Test: PASS
+
+---

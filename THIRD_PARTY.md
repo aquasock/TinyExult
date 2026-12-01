@@ -140,6 +140,12 @@ and `setup_ultima_vii_-_serpent_isle_1.0_(22308).exe`), unpacked with
 Origin Systems and Electronic Arts, and none of it is in this repository or
 its releases.
 
+`docs/images/exult-trinsic-v0.1.0.png`, the release's screenshot, is a capture
+of that same copy running on the board: it shows Ultima VII's graphics, which
+are those copyright holders' art and are not covered by this repository's
+licence. It is included at the operator's request, as TinyVCMI's release notes
+include a screenshot of Heroes III.
+
 ## SDL2 drivers written for this project
 
 `firmware/sdl/SDL_tinyvcmivideo.c`, `SDL_tinyvcmivideo.h`,
