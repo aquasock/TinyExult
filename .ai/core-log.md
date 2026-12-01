@@ -525,3 +525,39 @@ Migrate the other nine repositories to `Tang-Build/toolchain` in their own cycle
 - User Test: N/A
 
 ---
+
+## 14 COMMIT Unreleased 2026-11-30T17:05:47-07:00
+
+#### Coming From:
+
+Unreleased a79cba1
+
+#### Purpose:
+
+Repair every remaining reference to the toolchains that entry 13 moved and then deleted, which entry 13's inventory missed because it searched for `/home/vash` and not for `$(HOME)` or `~`.
+
+#### Outcome:
+
+After entry 13 deleted `/home/vash/tools` and `/home/vash/oss-cad-suite`, the first seed build failed at the boot ROM with `make: /home/vash/tools/xpack-riscv-none-elf-gcc-15.2.0-1/bin/riscv-none-elf-gcc: No such file or directory`, which exposed a class of reference the earlier sweep had not looked for: `firmware/boot/Makefile` and `firmware/rt/rt.mk` named the cross toolchain as `$(HOME)/tools/xpack-riscv-none-elf-gcc-15.2.0-1/bin`, and four Python tools resolved it through `os.path.expanduser("~/tools/...")`, one of them `tools/tang_ae350run.py`, which is how every program reaches the board. Both makefiles now take `TANG_TOOLS ?= $(abspath $(ROOT)/../Tang-Build/toolchain)` and `RISCV_BIN` from it, as Tiny89's did, and `tools/fcsr_hazard_scan.py`, `tools/profile_report.py` and `tools/tang_ae350run.py` take `RISCV_OBJDUMP`, `RISCV_NM` and `RISCV_OBJCOPY` from the environment and otherwise derive the shared path from their own location; the `Path` import each needed was added and missed once, which made `tang_ae350run.py` fail with `NameError` until it was, and the three were then run to confirm they load. `tools/build_sdl2.sh` and `tools/build_toolchain_threads.sh` resolve the same toolchain from `tang_tools`, the latter gaining the derivation it lacked because it does not source `openflow_env.sh`. Also found and fixed was a fault of the deletion itself rather than of the scripts: the nextpnr binaries carry `RUNPATH=/home/vash/oss-cad-suite/lib` baked in at link time and could no longer load `libpython3.11.so.1.0`, so all three were repointed with `patchelf --set-rpath` to the relocated suite, and a scan of every ELF under the toolchain found no other binary with a stale path. The whole flow was then proved from a stripped environment (`env -i`, no inherited variables): the reuse placement reproduced x11 seed 9's 116,027 cells with no difference, and a full sweep seed built and closed every clock, its `ctrl.bin` `ae2990a6...95414f6c` byte-identical to the gate-passed image. `tools/profile_report.py` was left resolving without `Path` because it uses `os.path.expanduser` nowhere it still needs. `.ai/core.md` was not changed. The core-syntax audit re-read `.ai/core.md` and `.ai/core-syntax.md`, inspected the complete `.ai/` diff, confirmed `.ai/core.md` unchanged and that no settled log entry was altered, checked this entry's six sections and their canonical order, prose in Outcome and Next Steps, allowed Status values, and that the active log holds 14 of the 100 entries the ring buffer allows.
+
+#### Next Steps:
+
+Five further repositories are broken by the same deletion and are not yet repaired: TinyNES, TinyGBC, TinyGBA, TinySNES and TinyPhosphor, thirty-eight files between them, all defaulting to `$HOME/oss-cad-suite` or `$HOME/tools` with no override set, so their builds fail until each is migrated in its own cycle; the operator's decision is needed on whether to do that. `tinydesk-shell` and `tinytang-skills` mention `~/tools` only in examples and are not affected. Within this repository nothing else is outstanding: entry 12's remainder stands, with the pixel clock's global route the next RTL change, `tinyexult.bin` on the card still `b71dd583...` rather than the gate-passed `ae2990a6...`, and sweeps at eight seeds.
+
+#### Files Modified:
+
+- firmware/boot/Makefile
+- firmware/rt/rt.mk
+- tools/build_sdl2.sh
+- tools/build_toolchain_threads.sh
+- tools/fcsr_hazard_scan.py
+- tools/profile_report.py
+- tools/tang_ae350run.py
+
+#### Status:
+
+- Build: PASS
+- Deployment: N/A
+- User Test: N/A
+
+---
